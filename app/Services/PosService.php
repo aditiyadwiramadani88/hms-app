@@ -71,9 +71,15 @@ class PosService
                 'payment_status' => 'unpaid',
                 'status' => 'pending',
                 'notes' => $data['notes'] ?? null,
-                'order_type' => $data['order_type'] ?? 'pos',
-                'rental_status' => ($data['order_type'] ?? '') === 'rental' ? 'rented' : null,
             ];
+
+            // Defensive column check for databases where migration might be pending
+            if (\Illuminate\Support\Facades\Schema::hasColumn('pos_orders', 'order_type')) {
+                $orderAttrs['order_type'] = $data['order_type'] ?? 'pos';
+            }
+            if (\Illuminate\Support\Facades\Schema::hasColumn('pos_orders', 'rental_status')) {
+                $orderAttrs['rental_status'] = ($data['order_type'] ?? '') === 'rental' ? 'rented' : null;
+            }
             $order = null;
             for ($attempt = 1; $attempt <= 5; $attempt++) {
                 try {

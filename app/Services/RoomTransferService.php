@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Services\PricingService;
+
 use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\Room;
@@ -22,20 +24,23 @@ class RoomTransferService
         $checkIn = ($booking->actual_check_in ?? $booking->check_in)->copy()->startOfDay();
         $origCheckOut = $booking->check_out->copy()->startOfDay();
 
-        // If booking checkout has already passed or is today, and no new checkout was provided,
-        // auto-adjust checkOut to the next period/day so remaining nights is never 0 for an active transfer.
-        if (!$newCheckOut && $origCheckOut->lte($now)) {
-            if (in_array($booking->stay_type, ['monthly', 'yearly'])) {
-                $candidate = $origCheckOut->copy()->addMonth();
-                $newCheckOut = $candidate->gt($now) ? $candidate : $now->copy()->addMonth();
+        // 1. Determine effective checkOut date
+        if ($newCheckOut) {
+            $checkOut = $newCheckOut->copy()->startOfDay();
+        } else {
+            if ($origCheckOut->lte($now)) {
+                if (in_array($booking->stay_type, ['monthly', 'yearly'])) {
+                    $candidate = $origCheckOut->copy()->addMonth();
+                    while ($candidate->lte($now)) {
+                        $candidate->addMonth();
+                    }
+                    $checkOut = $candidate;
+                } else {
+                    $checkOut = $now->copy()->addDay();
+                }
             } else {
-                $newCheckOut = $now->copy()->addDay();
+                $checkOut = $origCheckOut;
             }
-        }
-
-        $checkOut = ($newCheckOut ? $newCheckOut->copy()->startOfDay() : $origCheckOut);
-        if ($checkOut->lte($now)) {
-            $checkOut = $now->copy()->addDay();
         }
 
         // Total nights must match the updated duration
@@ -50,45 +55,67 @@ class RoomTransferService
         $totalNights = $nightsUsed + $remainingNights;
         $checkOut = $checkIn->copy()->addDays($totalNights);
 
-        // Old room price calculation: avoid rounding error by using base_price when all nights used,
-        // or summing actual nights used from breakdown if available
+        // Old room price calculation
         $breakdown = $booking->pricing_breakdown;
         if ($nightsUsed >= $origTotalNights) {
             $costOldRoom = (float) $booking->base_price;
             $oldPricePerNight = $origTotalNights > 0 ? round($costOldRoom / $origTotalNights, 2) : 0;
         } else {
-            $costOldRoom = 0;
-            if (is_array($breakdown)) {
-                for ($i = 0; $i < $nightsUsed; $i++) {
-                    if (isset($breakdown[$i]['price'])) {
-                        $costOldRoom += (float) $breakdown[$i]['price'];
+            if ($booking->stay_type === 'monthly') {
+                $costOldRoom = round((float) $booking->base_price * ($nightsUsed / $origTotalNights), 2);
+            } else {
+                $costOldRoom = 0;
+                if (is_array($breakdown)) {
+                    for ($i = 0; $i < $nightsUsed; $i++) {
+                        if (isset($breakdown[$i]['price'])) {
+                            $costOldRoom += (float) $breakdown[$i]['price'];
+                        }
                     }
                 }
-            }
-            if ($costOldRoom <= 0 && $origTotalNights > 0) {
-                $costOldRoom = round(($booking->base_price / $origTotalNights) * $nightsUsed, 2);
+                if ($costOldRoom <= 0 && $origTotalNights > 0) {
+                    $costOldRoom = round(($booking->base_price / $origTotalNights) * $nightsUsed, 2);
+                }
             }
             $oldPricePerNight = $nightsUsed > 0 ? round($costOldRoom / $nightsUsed, 2) : (float) ($booking->base_price / max(1, $origTotalNights));
         }
 
         // New room price per night based on tier / stay_type
+        $newMonthlyRate = 0;
+        $oldMonthlyRate = 0;
+
         if ($booking->stay_type === 'yearly') {
             $yearlyRate = (float) ($newRoom->yearly_price ?? (($newRoom->price_kos ? $newRoom->price_kos * 12 : 0) ?: ($newRoom->price_public * 365)));
             $newPricePerNight = round($yearlyRate / max(1, $origTotalNights), 2);
             $costNewRoom = round($remainingNights * $newPricePerNight, 2);
         } elseif ($booking->stay_type === 'monthly') {
-            $monthlyRate = (float) ($newRoom->price_kos ?? ($newRoom->roomType?->price_kos ?? ($newRoom->price_public * 30)));
-            $newPricePerNight = round($monthlyRate / 30, 2);
-            $costNewRoom = round($remainingNights * $newPricePerNight, 2);
-            // If remaining nights corresponds to 1 or more full months, snap to monthlyRate
-            if ($monthlyRate > 0) {
-                if (in_array($remainingNights, [30, 31])) {
-                    $costNewRoom = $monthlyRate;
-                } elseif (in_array($remainingNights, [60, 61, 62])) {
-                    $costNewRoom = $monthlyRate * 2;
-                } elseif (in_array($remainingNights, [90, 91, 92])) {
-                    $costNewRoom = $monthlyRate * 3;
+            $pricingService = app(PricingService::class);
+            $newMonthlyRate = (float) ($newRoom->price_kos ?? ($newRoom->roomType?->price_kos ?? ($newRoom->price_public * 30)));
+            $oldMonthlyRate = (float) ($booking->room?->price_kos ?? ($booking->room?->roomType?->price_kos ?? 0));
+            if ($oldMonthlyRate <= 0) {
+                $origMonths = max(1, (int) round($origTotalNights / 30));
+                $oldMonthlyRate = (float) $booking->base_price / $origMonths;
+            }
+
+            if ($nightsUsed >= $origTotalNights) {
+                // Guest used all original nights in old room. New room is for the period from origCheckOut to checkOut.
+                $newDuration = $pricingService->calculateMonthlyStayDurationAndCost($origCheckOut, $checkOut, $newMonthlyRate);
+                $costNewRoom = (float) $newDuration['cost'];
+                $newPricePerNight = $remainingNights > 0 ? round($costNewRoom / $remainingNights, 2) : $newDuration['daily_rate'];
+            } else {
+                // Mid-stay transfer
+                if ($checkOut->equalTo($origCheckOut)) {
+                    if ($newMonthlyRate == $oldMonthlyRate) {
+                        $costNewRoom = max(0, (float) $booking->base_price - $costOldRoom);
+                    } else {
+                        $costNewRoom = round($newMonthlyRate * ($remainingNights / $origTotalNights), 2);
+                    }
+                } else {
+                    $remNightsInCurrentPeriod = max(0, $origTotalNights - $nightsUsed);
+                    $costRemCurrent = round($newMonthlyRate * ($remNightsInCurrentPeriod / $origTotalNights), 2);
+                    $extCalc = $pricingService->calculateMonthlyStayDurationAndCost($origCheckOut, $checkOut, $newMonthlyRate);
+                    $costNewRoom = $costRemCurrent + (float) $extCalc['cost'];
                 }
+                $newPricePerNight = $remainingNights > 0 ? round($costNewRoom / $remainingNights, 2) : round($newMonthlyRate / 30, 2);
             }
         } else {
             $newPricePerNight = match ($tier) {
@@ -99,16 +126,14 @@ class RoomTransferService
             $costNewRoom = round($remainingNights * $newPricePerNight, 2);
         }
 
-        $roomSubtotal = $costOldRoom + $costNewRoom;
+        $roomSubtotal = round($costOldRoom + $costNewRoom, 2);
 
         // Breakfast calculation
         $breakfastTotal = 0;
         if ($booking->include_breakfast) {
-            // Old breakfast for nights used
             $oldBreakfastPrice = $this->getBreakfastPrice($booking->room, $this->getOldTier($booking));
             $breakfastOld = $oldBreakfastPrice * $nightsUsed;
 
-            // New breakfast for remaining nights
             $newBreakfastPrice = $this->getBreakfastPrice($newRoom, $tier);
             $breakfastNew = $newBreakfastPrice * $remainingNights;
 
@@ -117,21 +142,24 @@ class RoomTransferService
 
         $discount = (float) ($booking->discount_amount ?? 0);
 
-        // Tax calculation: if booking is not tax exempt and had tax, calculate tax on (room + breakfast - discount)
+        // Tax calculation
         $taxAmount = 0;
         if (!$booking->tax_exempt && (float)$booking->tax_amount > 0) {
             $taxRate = (float)$booking->base_price > 0 ? ((float)$booking->tax_amount / (float)$booking->base_price) : 0.1;
             $taxAmount = round(max(0, $roomSubtotal - $discount) * $taxRate, 2);
         }
 
-        // NOTE: In this HMS system, booking->total_price includes deposit_amount (security deposit).
-        // Therefore, newTotal must also include deposit_amount so like is compared with like.
         $deposit = (float) ($booking->deposit_amount ?? 0);
         $newTotal = max(0, $roomSubtotal + $breakfastTotal + $taxAmount - $discount) + $deposit;
         $oldTotal = (float) $booking->total_price;
-        
-        // Price difference reflects the true difference between the new stay total and previous total
-        $priceDifference = round($newTotal - $oldTotal, 2);
+
+        if ($booking->stay_type === 'monthly' && $nightsUsed < $origTotalNights && $checkOut->equalTo($origCheckOut) && $newMonthlyRate == $oldMonthlyRate) {
+            $priceDifference = 0;
+            $newTotal = $oldTotal;
+            $roomSubtotal = (float) $booking->base_price;
+        } else {
+            $priceDifference = round($newTotal - $oldTotal, 2);
+        }
 
         return [
             'nights_used' => $nightsUsed,
@@ -151,10 +179,6 @@ class RoomTransferService
             'price_difference' => $priceDifference,
         ];
     }
-
-    /**
-     * Execute the room transfer.
-     */
     public function transfer(Booking $booking, Room $newRoom, string $tier, string $reason, ?string $notes = null, bool $chargeDifference = false, ?Carbon $newCheckOut = null): RoomTransfer
     {
         // Validations
@@ -313,7 +337,9 @@ class RoomTransferService
         // New room nights — always use new price for downgrades (cheaper room) or if chargeDifference is true
         $isDowngrade = $preview['price_difference'] < 0;
         $applyNewPrice = $chargeDifference || $isDowngrade;
-        $appliedNewPrice = $applyNewPrice ? $preview['new_price_per_night'] : $preview['old_price_per_night'];
+        $appliedNewPrice = $applyNewPrice 
+            ? ($preview['remaining_nights'] > 0 ? round($preview['cost_new_room'] / $preview['remaining_nights'], 2) : $preview['new_price_per_night'])
+            : $preview['old_price_per_night'];
 
         for ($i = 0; $i < $preview['remaining_nights']; $i++) {
             $nightDate = $checkIn->copy()->addDays($preview['nights_used'] + $i);

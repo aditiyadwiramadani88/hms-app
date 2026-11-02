@@ -272,7 +272,7 @@
                                     {{-- KAS KELUAR sub-columns per wallet --}}
                                     @forelse($bankAccounts as $wallet)
                                         <td class="text-end">
-                                            @if($row['kas_keluar'] > 0 && ($row['bank_account_id'] ?? null) == $wallet->id)
+                                            @if($row['kas_keluar'] > 0 && (($row['bank_account_id'] ?? null) == $wallet->id || ($loop->first && empty($row['bank_account_id']))))
                                                 <span class="text-danger fw-medium">{{ number_format($row['kas_keluar'], 0, ',', '.') }}</span>
                                             @else
                                                 <span class="text-muted">-</span>
@@ -325,7 +325,9 @@
                                     {{-- KAS KELUAR totals per wallet --}}
                                     @forelse($bankAccounts as $wallet)
                                         @php
-                                            $walletKeluar = collect($rows)->where('bank_account_id', $wallet->id)->sum('kas_keluar');
+                                            $walletKeluar = collect($rows)->filter(function($r) use ($wallet, $loop) {
+                                                return ($r['bank_account_id'] ?? null) == $wallet->id || ($loop->first && empty($r['bank_account_id']));
+                                            })->sum('kas_keluar');
                                         @endphp
                                         <td class="text-end text-danger">
                                             {{ $walletKeluar > 0 ? number_format($walletKeluar, 0, ',', '.') : '-' }}

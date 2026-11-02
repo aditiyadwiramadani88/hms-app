@@ -29,7 +29,7 @@ class DailyReportController extends Controller
             $startOfDay = $date->copy()->subDay()->setTimeFromTimeString($cutoffTime);
             $endOfDay = $date->copy()->setTimeFromTimeString($cutoffTime);
 
-            $data = $this->buildReportData($hotelId, $startOfDay, $endOfDay);
+            $data = $this->buildReportData($hotelId, $startOfDay, $endOfDay, $date);
             $rows = $data['rows'];
             $totals = $data['totals'];
             $checkoutSummary = $data['checkoutSummary'];
@@ -79,7 +79,7 @@ class DailyReportController extends Controller
             $startOfDay = $date->copy()->subDay()->setTimeFromTimeString($cutoffTime);
             $endOfDay = $date->copy()->setTimeFromTimeString($cutoffTime);
 
-            $data = $this->buildReportData($hotelId, $startOfDay, $endOfDay);
+            $data = $this->buildReportData($hotelId, $startOfDay, $endOfDay, $date);
 
             // Bank accounts for dynamic wallet sub-columns
             $bankAccounts = \App\Models\BankAccount::where('hotel_id', $hotelId)
@@ -161,8 +161,17 @@ class DailyReportController extends Controller
         }
     }
 
-    private function buildReportData(int $hotelId, Carbon $startOfDay, Carbon $endOfDay): array
+    private function buildReportData(int $hotelId, Carbon $startOfDay, Carbon $endOfDay, ?Carbon $date = null): array
     {
+        $reportDate = $date ?? $endOfDay->copy();
+
+        // Default cash account for purchases/expenses without an explicit bank account
+        $defaultCashAccount = \App\Models\BankAccount::where('hotel_id', $hotelId)
+            ->where(function ($q) {
+                $q->where('is_cash', true)->orWhere('name', 'like', '%tunai%');
+            })
+            ->first()
+            ?? \App\Models\BankAccount::where('hotel_id', $hotelId)->first();
         $transactions = Transaction::with(['booking.room.roomType', 'booking.guest', 'booking.bookingSource', 'guest', 'user', 'bankAccount', 'category'])
             ->where('hotel_id', $hotelId)
             ->where('status', 'success')
@@ -221,11 +230,16 @@ class DailyReportController extends Controller
         });
 
         // Get purchases (pengeluaran/beli) for the day
-        $purchases = [];
+        $purchases = collect();
         if (class_exists(\App\Models\Purchase::class)) {
-            $purchases = Purchase::where('hotel_id', $hotelId)
-                ->whereBetween('purchase_date', [$startOfDay, $endOfDay])
+            $purchases = Purchase::with(['supplier', 'items.inventory'])
+                ->where('hotel_id', $hotelId)
                 ->where('status', 'received')
+                ->where(function ($q) use ($reportDate, $startOfDay, $endOfDay) {
+                    $q->whereDate('purchase_date', $reportDate->toDateString())
+                      ->orWhereBetween('purchase_date', [$startOfDay, $endOfDay])
+                      ->orWhereBetween('created_at', [$startOfDay, $endOfDay]);
+                })
                 ->orderBy('purchase_date', 'asc')
                 ->get();
         }
@@ -399,6 +413,26 @@ class DailyReportController extends Controller
             $totals['kas_keluar'] += $kasKeluar;
             $totals['beli'] += $kasKeluar;
 
+            $itemSummary = '';
+            if ($purchase->relationLoaded('items') && $purchase->items->isNotEmpty()) {
+                $itemNames = $purchase->items->map(function ($item) {
+                    $name = $item->inventory?->name ?? 'Item';
+                    $qty = (float) $item->quantity;
+                    $qtyLabel = fmod($qty, 1) == 0.0 ? number_format($qty, 0) : rtrim(rtrim(number_format($qty, 2), '0'), '.');
+                    return $name . ' x' . $qtyLabel;
+                })->filter()->implode(', ');
+                if ($itemNames) {
+                    $itemSummary = ' [' . $itemNames . ']';
+                }
+            }
+
+            $supplierName = $purchase->supplier?->name ?? 'Supplier';
+            $poNum = $purchase->purchase_number ? ' (' . $purchase->purchase_number . ')' : '';
+            $keterangan = 'Pembelian: ' . $supplierName . $poNum . $itemSummary;
+
+            $assignedWalletId = $defaultCashAccount?->id;
+            $assignedWalletName = $defaultCashAccount?->name ?? 'Tunai';
+
             $rows[] = [
                 'no' => $no++,
                 'checkin' => '-',
@@ -407,17 +441,17 @@ class DailyReportController extends Controller
                 'sumber' => '-',
                 'room_name' => '-',
                 'booking_id' => null,
-                'keterangan' => 'Pembelian: ' . ($purchase->supplier?->name ?? 'Supplier'),
-                'payment_date' => $purchase->purchase_date ? $purchase->purchase_date->format('d/m/Y') : '-',
+                'keterangan' => $keterangan,
+                'payment_date' => $purchase->purchase_date ? $purchase->purchase_date->format('d/m/Y') : ($purchase->created_at ? $purchase->created_at->format('d/m/Y') : '-'),
                 'kas_masuk' => 0,
                 'kas_keluar' => $kasKeluar,
                 'beli' => $kasKeluar,
                 'jual_retur' => 0,
                 'bayar' => 0,
                 'lain' => 0,
-                'payment_method' => '-',
-                'bank_account' => '-',
-                'bank_account_id' => null,
+                'payment_method' => 'cash',
+                'bank_account' => $assignedWalletName,
+                'bank_account_id' => $assignedWalletId,
             ];
         }
 

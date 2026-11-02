@@ -88,4 +88,62 @@ class PricingService
 
         return (float) ($roomType->base_price ?? 0);
     }
+
+    /**
+     * Calculate duration (months & extra days) and total cost for monthly stay extension or transfer.
+     *
+     * @param Carbon $start Start of stay/extension period.
+     * @param Carbon $end End of stay/extension period.
+     * @param float $monthlyRate Monthly rate of the room.
+     * @return array Duration breakdown and exact cost.
+     */
+    public function calculateMonthlyStayDurationAndCost(Carbon $start, Carbon $end, float $monthlyRate): array
+    {
+        $start = $start->copy()->startOfDay();
+        $end = $end->copy()->startOfDay();
+        $totalDays = (int) $start->diffInDays($end, false);
+
+        if ($totalDays <= 0 || $monthlyRate <= 0) {
+            return [
+                'total_days' => max(0, $totalDays),
+                'months' => 0,
+                'extra_days' => max(0, $totalDays),
+                'cost' => 0.0,
+                'daily_rate' => round($monthlyRate / 30, 2),
+                'label' => max(0, $totalDays) . ' hari',
+            ];
+        }
+
+        $dailyRate = round($monthlyRate / 30, 2);
+
+        $months = 0;
+        $temp = $start->copy();
+        while ($temp->copy()->addMonth()->lte($end)) {
+            $temp->addMonth();
+            $months++;
+        }
+        $extraDays = (int) $temp->diffInDays($end);
+
+        // Align month-end (e.g. 31 Jan to 28 Feb)
+        if ($extraDays >= 28 && $temp->copy()->addDays($extraDays)->isEndOfMonth() && $start->isEndOfMonth()) {
+            $months++;
+            $extraDays = 0;
+        }
+
+        $cost = ($months * $monthlyRate) + round($extraDays * ($monthlyRate / 30));
+
+        $labelParts = [];
+        if ($months > 0) $labelParts[] = "{$months} bulan";
+        if ($extraDays > 0) $labelParts[] = "{$extraDays} hari";
+        $label = !empty($labelParts) ? implode(' ', $labelParts) : "{$totalDays} hari";
+
+        return [
+            'total_days' => $totalDays,
+            'months' => $months,
+            'extra_days' => $extraDays,
+            'cost' => (float) $cost,
+            'daily_rate' => $dailyRate,
+            'label' => $label,
+        ];
+    }
 }

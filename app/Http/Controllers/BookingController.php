@@ -2789,19 +2789,27 @@ class BookingController extends Controller
             $additionalRoomCost = 0;
             $ratePerUnit = 0;
 
+            $durationLabel = null;
             if ($booking->stay_type === "monthly") {
                 $monthlyRate = (float) ($room?->price_kos ?? $roomType?->price_kos ?? 0);
                 if ($monthlyRate <= 0 && $roomType) {
                     $monthlyRate = (float) $this->pricingService->calculateMonthlyPrice($roomType, $booking->check_in, $booking->check_out, $room);
                 }
-                $dailyRate = round($monthlyRate / 30, 2);
-                $additionalRoomCost = round($dailyRate * $additionalDays);
-                $ratePerUnit = $dailyRate;
+                if ($monthlyRate <= 0) {
+                    $origNights = max(1, (int) $booking->check_in->copy()->startOfDay()->diffInDays($currentCheckOut));
+                    $months = max(1, (int) round($origNights / 30));
+                    $monthlyRate = (float) $booking->base_price / $months;
+                }
+                $monthlyCalc = $this->pricingService->calculateMonthlyStayDurationAndCost($currentCheckOut, $newCheckOut, $monthlyRate);
+                $additionalRoomCost = $monthlyCalc['cost'];
+                $ratePerUnit = $monthlyRate;
+                $durationLabel = $monthlyCalc['label'];
             } else {
                 $originalNights = max(1, (int) $booking->check_in->copy()->startOfDay()->diffInDays($currentCheckOut));
                 $nightPrice = $originalNights > 0 ? ($booking->base_price / $originalNights) : (float) $booking->base_price;
                 $additionalRoomCost = round($nightPrice * $additionalDays);
                 $ratePerUnit = $nightPrice;
+                $durationLabel = $additionalDays . ' malam';
             }
 
             // Breakfast calculation based on toggle
@@ -2854,6 +2862,7 @@ class BookingController extends Controller
                 'data' => [
                     'stay_type' => $booking->stay_type,
                     'additional_days' => $additionalDays,
+                    'duration_label' => $durationLabel,
                     'rate_per_unit' => $ratePerUnit,
                     'room_additional_cost' => $additionalRoomCost,
                     'include_breakfast' => $includeBreakfast,
@@ -2951,16 +2960,23 @@ class BookingController extends Controller
                 if ($monthlyRate <= 0 && $roomType) {
                     $monthlyRate = (float) $this->pricingService->calculateMonthlyPrice($roomType, $booking->check_in, $booking->check_out, $room);
                 }
-                $dailyRate = round($monthlyRate / 30, 2);
-                $additionalCost = round($dailyRate * $additionalDays);
-                $extensionInfo = "{$additionalDays} hari (" . ($additionalDays >= 30 ? round($additionalDays / 30, 1) . ' bulan' : 'prorata') . ")";
+                if ($monthlyRate <= 0) {
+                    $origNights = max(1, (int) $booking->check_in->copy()->startOfDay()->diffInDays($currentCheckOut));
+                    $months = max(1, (int) round($origNights / 30));
+                    $monthlyRate = (float) $booking->base_price / $months;
+                }
 
+                $monthlyCalc = $this->pricingService->calculateMonthlyStayDurationAndCost($currentCheckOut, $newCheckOut, $monthlyRate);
+                $additionalCost = $monthlyCalc['cost'];
+                $extensionInfo = "{$additionalDays} hari ({$monthlyCalc['label']})";
+
+                $dailyCost = $additionalDays > 0 ? round($additionalCost / $additionalDays, 2) : 0;
                 for ($i = 0; $i < $additionalDays; $i++) {
                     $date = $currentCheckOut->copy()->addDays($i);
                     $newBreakdown[] = [
                         "date" => $date->toDateString(),
                         "day_of_week" => $date->format("l"),
-                        "price" => $dailyRate,
+                        "price" => $dailyCost,
                     ];
                 }
             } else {

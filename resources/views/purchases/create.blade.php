@@ -75,9 +75,9 @@
                                 <thead class="table-light">
                                     <tr>
                                         <th scope="col">Item</th>
-                                        <th scope="col" style="width: 140px;">Quantity</th>
-                                        <th scope="col" style="width: 260px;">Unit Price (Total)</th>
-                                        <th scope="col" class="text-end" style="width: 150px;">Subtotal</th>
+                                        <th scope="col" style="width: 120px;">Quantity</th>
+                                        <th scope="col" style="width: 200px;">Unit Price (Harga Satuan)</th>
+                                        <th scope="col" style="width: 200px;" class="text-end">Subtotal (Total)</th>
                                         <th scope="col" class="text-end" style="width: 80px;">Action</th>
                                     </tr>
                                 </thead>
@@ -206,30 +206,28 @@
                         <td>
                             <input type="hidden" name="items[${itemCounter}][inventory_id]" value="${id}">
                             <input type="hidden" name="items[${itemCounter}][is_total_price]" value="1">
-                            <input type="hidden" class="item-unit-price-hidden" name="items[${itemCounter}][unit_price]" value="${numericPrice}">
                             <span class="fw-medium">${name}</span>
                             <div class="text-muted fs-11 mt-1">
-                                <span class="badge bg-light text-secondary border">Harga Satuan: Rp ${formatNumber(numericPrice)}</span>
+                                <span class="badge bg-light text-secondary border">Harga Master: Rp ${formatNumber(numericPrice)}</span>
                             </div>
                         </td>
                         <td>
-                            <input type="number" class="form-control item-quantity" name="items[${itemCounter}][quantity]" value="1" min="1" step="1">
+                            <input type="number" class="form-control form-control-sm item-quantity" name="items[${itemCounter}][quantity]" value="1" min="1" step="any">
                         </td>
                         <td>
                             <div class="input-group input-group-sm">
                                 <span class="input-group-text">Rp</span>
-                                <input type="number" class="form-control item-price" name="items[${itemCounter}][price]" value="${numericPrice}" min="0" step="100">
-                                <button type="button" class="btn btn-outline-secondary btn-reset-price" title="Kembalikan ke hitungan harga master" style="display:none;">
-                                    <i class="ri-refresh-line"></i>
-                                </button>
+                                <input type="number" class="form-control form-control-sm item-unit-price" name="items[${itemCounter}][unit_price]" value="${numericPrice}" min="0" step="any">
                             </div>
-                            <div class="d-flex justify-content-between align-items-center mt-1">
-                                <small class="text-muted item-calc-info fs-11">Auto: 1 × Rp ${formatNumber(numericPrice)}</small>
-                                <span class="badge bg-warning-subtle text-warning border border-warning-subtle item-manual-badge fs-10" style="display:none;">Edit Manual</span>
+                            <div class="mt-1">
+                                <small class="text-muted item-calc-info fs-11">Subtotal / Qty</small>
                             </div>
                         </td>
-                        <td class="text-end item-subtotal fw-semibold">
-                            ${formatRupiah(numericPrice)}
+                        <td>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text">Rp</span>
+                                <input type="number" class="form-control form-control-sm item-subtotal-input item-price text-end" name="items[${itemCounter}][price]" value="${numericPrice}" min="0" step="any">
+                            </div>
                         </td>
                         <td class="text-end">
                             <button type="button" class="btn btn-sm btn-danger remove-item">
@@ -248,72 +246,40 @@
                 updateTotal();
             });
 
-            // Recalculate price when quantity changes
+            // 1. When Subtotal changes: Unit Price = Subtotal / Quantity (Auto dihitung & Staff bisa edit)
+            $(document).on('input change', '.item-subtotal-input', function() {
+                const row = $(this).closest('tr');
+                const subtotal = parseFloat($(this).val()) || 0;
+                const qty = Math.max(0.0001, parseFloat(row.find('.item-quantity').val()) || 1);
+
+                const unitPrice = subtotal / qty;
+                const cleanUnitPrice = Math.round(unitPrice * 100) / 100;
+                row.find('.item-unit-price').val(cleanUnitPrice);
+                row.find('.item-calc-info').html(`<span class="text-primary fs-11">Auto: Rp ${formatNumber(subtotal)} / ${qty}</span>`);
+                updateTotal();
+            });
+
+            // 2. When Unit Price changes: Subtotal = Quantity * Unit Price (Bisa diedit staff langsung)
+            $(document).on('input change', '.item-unit-price', function() {
+                const row = $(this).closest('tr');
+                const unitPrice = parseFloat($(this).val()) || 0;
+                const qty = Math.max(0.0001, parseFloat(row.find('.item-quantity').val()) || 1);
+
+                const subtotal = Math.round(qty * unitPrice * 100) / 100;
+                row.find('.item-subtotal-input').val(subtotal);
+                row.find('.item-calc-info').html(`<span class="text-success fs-11">${qty} × Rp ${formatNumber(unitPrice)}</span>`);
+                updateTotal();
+            });
+
+            // 3. When Quantity changes: Subtotal = Quantity * Unit Price
             $(document).on('input change', '.item-quantity', function() {
                 const row = $(this).closest('tr');
-                const quantity = Math.max(1, parseFloat(row.find('.item-quantity').val()) || 1);
-                const basePrice = parseFloat(row.data('base-price')) || 0;
-                const isManual = row.data('is-manual') === true;
+                const qty = Math.max(0.0001, parseFloat($(this).val()) || 1);
+                const unitPrice = parseFloat(row.find('.item-unit-price').val()) || 0;
 
-                if (isManual) {
-                    const manualUnitRate = parseFloat(row.data('manual-unit-rate')) || basePrice;
-                    const newTotal = Math.round(manualUnitRate * quantity);
-                    row.find('.item-price').val(newTotal);
-                    row.find('.item-unit-price-hidden').val(manualUnitRate);
-                    row.find('.item-calc-info').text('Manual: ' + quantity + ' × Rp ' + formatNumber(manualUnitRate));
-                } else {
-                    const newTotal = Math.round(basePrice * quantity);
-                    row.find('.item-price').val(newTotal);
-                    row.find('.item-unit-price-hidden').val(basePrice);
-                    row.find('.item-calc-info').text('Auto: ' + quantity + ' × Rp ' + formatNumber(basePrice));
-                }
-
-                updateTotal();
-            });
-
-            // Handle manual price editing
-            $(document).on('input change', '.item-price', function() {
-                const row = $(this).closest('tr');
-                const quantity = Math.max(1, parseFloat(row.find('.item-quantity').val()) || 1);
-                const enteredTotal = parseFloat(row.find('.item-price').val()) || 0;
-                const basePrice = parseFloat(row.data('base-price')) || 0;
-                const autoExpected = Math.round(basePrice * quantity);
-
-                if (Math.abs(enteredTotal - autoExpected) > 0.01) {
-                    row.data('is-manual', true);
-                    const unitRate = quantity > 0 ? (enteredTotal / quantity) : enteredTotal;
-                    row.data('manual-unit-rate', unitRate);
-                    row.find('.item-unit-price-hidden').val(unitRate);
-                    row.find('.item-manual-badge').show();
-                    row.find('.btn-reset-price').show();
-                    row.find('.item-calc-info').text('Manual: @ Rp ' + formatNumber(unitRate) + ' / unit');
-                } else {
-                    row.data('is-manual', false);
-                    row.removeData('manual-unit-rate');
-                    row.find('.item-unit-price-hidden').val(basePrice);
-                    row.find('.item-manual-badge').hide();
-                    row.find('.btn-reset-price').hide();
-                    row.find('.item-calc-info').text('Auto: ' + quantity + ' × Rp ' + formatNumber(basePrice));
-                }
-
-                updateTotal();
-            });
-
-            // Reset manual price back to auto master calculation
-            $(document).on('click', '.btn-reset-price', function() {
-                const row = $(this).closest('tr');
-                const quantity = Math.max(1, parseFloat(row.find('.item-quantity').val()) || 1);
-                const basePrice = parseFloat(row.data('base-price')) || 0;
-                const autoTotal = Math.round(basePrice * quantity);
-
-                row.data('is-manual', false);
-                row.removeData('manual-unit-rate');
-                row.find('.item-price').val(autoTotal);
-                row.find('.item-unit-price-hidden').val(basePrice);
-                row.find('.item-manual-badge').hide();
-                row.find('.btn-reset-price').hide();
-                row.find('.item-calc-info').text('Auto: ' + quantity + ' × Rp ' + formatNumber(basePrice));
-
+                const subtotal = Math.round(qty * unitPrice * 100) / 100;
+                row.find('.item-subtotal-input').val(subtotal);
+                row.find('.item-calc-info').html(`<span class="text-muted fs-11">${qty} × Rp ${formatNumber(unitPrice)}</span>`);
                 updateTotal();
             });
 
@@ -321,8 +287,7 @@
                 let total = 0;
                 $('#items-list tr').each(function() {
                     const row = $(this);
-                    const lineTotal = parseFloat(row.find('.item-price').val()) || 0;
-                    row.find('.item-subtotal').text(formatRupiah(lineTotal));
+                    const lineTotal = parseFloat(row.find('.item-subtotal-input').val()) || 0;
                     total += lineTotal;
                 });
                 $('#total-amount').text(formatRupiah(total));

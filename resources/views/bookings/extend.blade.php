@@ -300,7 +300,9 @@
 
                     inputNewCheckout.classList.remove('is-invalid');
                     const d = res.data;
-                    document.getElementById('prev_additional_days').textContent = d.additional_days + (d.stay_type === 'monthly' ? ' hari' : ' malam');
+                    const durUnit = d.stay_type === 'monthly' ? ' hari' : ' malam';
+                    const durExtra = d.duration_label ? ' (' + d.duration_label + ')' : '';
+                    document.getElementById('prev_additional_days').textContent = d.additional_days + durUnit + durExtra;
                     document.getElementById('prev_room_cost').textContent = formatRupiah(d.room_additional_cost);
 
                     if (d.include_breakfast && d.breakfast_additional_cost > 0) {

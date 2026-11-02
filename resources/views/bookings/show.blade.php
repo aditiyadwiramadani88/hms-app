@@ -1942,7 +1942,10 @@
                                 if ($isOverdue) {
                                     if (in_array($booking->stay_type, ['monthly', 'yearly'])) {
                                         $cand = $booking->check_out->copy()->startOfDay()->addMonth();
-                                        $suggestedCheckOut = $cand->gt(now()) ? $cand->format('Y-m-d') : now()->addMonth()->format('Y-m-d');
+                                        while ($cand->lte(now()->startOfDay())) {
+                                            $cand->addMonth();
+                                        }
+                                        $suggestedCheckOut = $cand->format('Y-m-d');
                                     } else {
                                         $suggestedCheckOut = now()->addDay()->format('Y-m-d');
                                     }
@@ -1951,7 +1954,7 @@
                             <div class="col-md-3">
                                 <label class="form-label">Perpanjang Check-out <span class="text-muted fs-11">({{ $isOverdue ? 'disesuaikan' : 'opsional' }})</span></label>
                                 <input type="date" class="form-control" name="new_check_out" id="transfer_new_checkout" 
-                                    min="{{ date('Y-m-d', strtotime('+1 day')) }}" 
+                                    min="{{ $booking->check_out->copy()->format('Y-m-d') }}" 
                                     value="{{ $suggestedCheckOut }}"
                                     placeholder="Biarkan kosong jika tidak berubah">
                                 @if($isOverdue)

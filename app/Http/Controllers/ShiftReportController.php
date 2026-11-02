@@ -203,6 +203,56 @@ class ShiftReportController extends Controller
             ];
         }
 
+        // Also include Purchase orders received within this shift
+        if (class_exists(\App\Models\Purchase::class)) {
+            $shiftPurchases = \App\Models\Purchase::with(['supplier', 'items.inventory'])
+                ->where('hotel_id', $hotelId)
+                ->where('status', 'received')
+                ->where(function ($q) use ($date, $shiftStart, $shiftEnd) {
+                    $q->whereBetween('created_at', [$shiftStart, $shiftEnd])
+                      ->orWhere(function ($sub) use ($date, $shiftStart, $shiftEnd) {
+                          $sub->whereDate('purchase_date', $date->toDateString())
+                              ->whereBetween('purchase_date', [$shiftStart->toDateString(), $shiftEnd->toDateString()]);
+                      });
+                })
+                ->get();
+
+            foreach ($shiftPurchases as $purchase) {
+                $supplierName = $purchase->supplier?->name ?? 'Supplier';
+                $poNum = $purchase->purchase_number ? ' (' . $purchase->purchase_number . ')' : '';
+                $itemSummary = '';
+                if ($purchase->relationLoaded('items') && $purchase->items->isNotEmpty()) {
+                    $itemNames = $purchase->items->map(function ($item) {
+                        $name = $item->inventory?->name ?? 'Item';
+                        $qty = (float) $item->quantity;
+                        $qtyLabel = fmod($qty, 1) == 0.0 ? number_format($qty, 0) : rtrim(rtrim(number_format($qty, 2), '0'), '.');
+                        return $name . ' x' . $qtyLabel;
+                    })->filter()->implode(', ');
+                    if ($itemNames) {
+                        $itemSummary = ' [' . $itemNames . ']';
+                    }
+                }
+                $timeStr = $purchase->created_at ? $purchase->created_at->format('H:i') : '-';
+                $dayStr = $purchase->created_at ? $purchase->created_at->format('d/m') : ($purchase->purchase_date ? $purchase->purchase_date->format('d/m') : '-');
+
+                $rows[] = [
+                    'no' => $no++,
+                    'room' => 'BELI',
+                    'hari' => $dayStr,
+                    'description' => 'Pembelian: ' . $supplierName . $poNum . $itemSummary,
+                    'guest_name' => '-',
+                    'pemasukan_room' => 0,
+                    'pemasukan_room_cash' => 0,
+                    'pemasukan_room_transfer' => 0,
+                    'pemasukan_lain' => 0,
+                    'pengeluaran' => (float) $purchase->total_amount,
+                    'payment_method' => 'cash',
+                    'transaction_id' => null,
+                    'time' => $timeStr,
+                ];
+            }
+        }
+
         // Sort by time
         usort($rows, fn($a, $b) => strcmp($a['time'], $b['time']));
 
