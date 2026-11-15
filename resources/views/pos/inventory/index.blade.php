@@ -33,22 +33,32 @@
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h5 class="card-title mb-0">POS Inventory</h5>
-                    <a href="{{ route('inventory.create') }}" class="btn btn-success">
-                        <i class="ri-add-line align-bottom"></i> Add Item
-                    </a>
+                    <div class="d-flex gap-2">
+                        <a href="{{ route('inventory.categories.index') }}" class="btn btn-outline-primary">
+                            <i class="ri-price-tag-3-line align-bottom me-1"></i> Kelola Kategori
+                        </a>
+                        <a href="{{ route('inventory.create') }}" class="btn btn-success">
+                            <i class="ri-add-line align-bottom me-1"></i> Add Item
+                        </a>
+                    </div>
                 </div>
                 <div class="card-body">
                     <form id="filter-form" method="GET" class="row g-3 mb-4" action="{{ route('inventory.index') }}">
                         <div class="col-md-4">
                             <input type="text" name="search" class="form-control" placeholder="Search item..." value="{{ request('search') }}">
                         </div>
-                        <div class="col-md-3">
-                            <select name="category" class="form-select">
-                                <option value="">All Categories</option>
-                                @foreach($categories as $cat)
-                                <option value="{{ $cat->id }}" {{ request('category') == $cat->id ? 'selected' : '' }}>{{ $cat->name }}</option>
-                                @endforeach
-                            </select>
+                        <div class="col-md-4">
+                            <div class="input-group">
+                                <select name="category" class="form-select">
+                                    <option value="">All Categories</option>
+                                    @foreach($categories as $cat)
+                                    <option value="{{ $cat->id }}" {{ request('category') == $cat->id ? 'selected' : '' }}>{{ $cat->name }}</option>
+                                    @endforeach
+                                </select>
+                                <a href="{{ route('inventory.categories.index') }}" class="btn btn-outline-secondary" title="Kelola / Edit Kategori (Tambah, Edit, Hapus)">
+                                    <i class="ri-settings-4-line"></i> Kelola
+                                </a>
+                            </div>
                         </div>
                         <div class="col-md-2">
                             <button type="submit" data-submit-protect="true" class="btn btn-secondary w-100">Filter</button>
@@ -123,19 +133,10 @@
                                     </tr>
                                     @empty
                                     <tr>
-                                        <td colspan="9" class="text-center text-muted py-4">No inventory items found.</td>
+                                        <td colspan="10" class="text-center text-muted py-4">No inventory items found.</td>
                                     </tr>
                                     @endforelse
                                 </tbody>
-                                <tfoot class="table-light fw-bold">
-                                    <tr>
-                                        <td colspan="2" class="text-end">Total ({{ $totals->count }} items)</td>
-                                        <td>{{ $totals->stock }}</td>
-                                        <td></td>
-                                        <td>{{ $totals->min_stock }}</td>
-                                        <td colspan="5"></td>
-                                    </tr>
-                                </tfoot>
                             </table>
                         </div>
                         {{ $inventories->withQueryString()->links() }}

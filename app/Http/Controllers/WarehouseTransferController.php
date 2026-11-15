@@ -21,12 +21,14 @@ class WarehouseTransferController extends Controller
     {
         $hotelId = active_hotel_id();
 
-        $transfers = WarehouseTransfer::with(['fromWarehouse', 'toWarehouse', 'items.inventory'])
-            ->whereHas('fromWarehouse', function($q) use ($hotelId) {
-                $q->where('hotel_id', $hotelId);
-            })
-            ->orWhereHas('toWarehouse', function($q) use ($hotelId) {
-                $q->where('hotel_id', $hotelId);
+        $transfers = WarehouseTransfer::with(['fromWarehouse', 'toWarehouse', 'items.inventory', 'creator'])
+            ->where(function($query) use ($hotelId) {
+                $query->whereHas('fromWarehouse', function($q) use ($hotelId) {
+                    $q->where('hotel_id', $hotelId);
+                })
+                ->orWhereHas('toWarehouse', function($q) use ($hotelId) {
+                    $q->where('hotel_id', $hotelId);
+                });
             })
             ->latest()
             ->get();
@@ -45,6 +47,7 @@ class WarehouseTransferController extends Controller
         $request->validate([
             'from_warehouse_id' => 'required|exists:warehouses,id',
             'to_warehouse_id' => 'required|exists:warehouses,id|different:from_warehouse_id',
+            'notes' => 'nullable|string|max:500',
             'items' => 'required|array',
             'items.*.inventory_id' => 'required|exists:inventories,id',
             'items.*.quantity' => 'required|integer|min:1',

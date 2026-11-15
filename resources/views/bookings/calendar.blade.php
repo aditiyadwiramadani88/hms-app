@@ -16,22 +16,103 @@
         .fc-event { cursor: pointer; padding: 2px 5px; font-size: 0.78rem; border-radius: 4px; }
         .fc-toolbar-title { font-size: 1.2rem !important; font-weight: bold; }
         .badge-room { font-size: 12px; width: 45px; text-align: center; }
-        .fc-event-inhouse { background-color: #7c3aed !important; border-color: #7c3aed !important; color: white !important; }
+        .fc-event-inhouse { background-color: #ef4444 !important; border-color: #ef4444 !important; color: white !important; }
 
         /* FullCalendar List View row styling matching screenshot */
         .fc .fc-list-event.fc-event-inhouse td {
-            background-color: #7c3aed !important;
+            background-color: #ef4444 !important;
             color: #ffffff !important;
-            border-color: #6d28d9 !important;
+            border-color: #dc2626 !important;
         }
         .fc .fc-list-event.fc-event-inhouse:hover td {
-            background-color: #6d28d9 !important;
+            background-color: #dc2626 !important;
             color: #ffffff !important;
         }
         .fc .fc-list-event.fc-event-inhouse .fc-list-event-title a,
         .fc .fc-list-event.fc-event-inhouse .fc-list-event-time {
             color: #ffffff !important;
             font-weight: 600;
+        }
+
+        .fc .fc-list-event.bg-success td {
+            background-color: #0ab39c !important;
+            color: #ffffff !important;
+            border-color: #099885 !important;
+        }
+        .fc .fc-list-event.bg-success:hover td {
+            background-color: #099885 !important;
+            color: #ffffff !important;
+        }
+        .fc .fc-list-event.bg-success .fc-list-event-title a,
+        .fc .fc-list-event.bg-success .fc-list-event-time {
+            color: #ffffff !important;
+            font-weight: 600;
+        }
+
+        /* FullCalendar Toolbar Buttons - Clean & Light Theme Matching HMS */
+        .fc .fc-toolbar.fc-header-toolbar {
+            margin-bottom: 1.25rem !important;
+        }
+
+        .fc .fc-button-primary {
+            background-color: #ffffff !important;
+            border-color: #d1d5db !important;
+            color: #4b5563 !important;
+            box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05) !important;
+            font-size: 13px !important;
+            font-weight: 500 !important;
+            padding: 0.35rem 0.75rem !important;
+            transition: all 0.15s ease-in-out !important;
+        }
+
+        .fc .fc-button-primary:hover {
+            background-color: #f3f4f6 !important;
+            border-color: #9ca3af !important;
+            color: #111827 !important;
+        }
+
+        .fc .fc-button-primary:disabled {
+            background-color: #f9fafb !important;
+            border-color: #e5e7eb !important;
+            color: #9ca3af !important;
+            opacity: 0.65 !important;
+        }
+
+        /* Active button (View yang aktif: Harian / Mingguan / Bulanan) */
+        .fc .fc-button-primary.fc-button-active {
+            background-color: #7c3aed !important;
+            border-color: #7c3aed !important;
+            color: #ffffff !important;
+            box-shadow: 0 1px 3px 0 rgba(124, 58, 237, 0.3) !important;
+        }
+
+        .fc .fc-button-primary.fc-button-active:hover {
+            background-color: #6d28d9 !important;
+            border-color: #6d28d9 !important;
+            color: #ffffff !important;
+        }
+
+        /* Tombol Today - Purple Accent */
+        .fc .fc-todayCustom-button,
+        .fc .fc-today-button {
+            background-color: #7c3aed !important;
+            border-color: #7c3aed !important;
+            color: #ffffff !important;
+            font-weight: 600 !important;
+        }
+
+        .fc .fc-todayCustom-button:hover,
+        .fc .fc-today-button:hover {
+            background-color: #6d28d9 !important;
+            border-color: #6d28d9 !important;
+            color: #ffffff !important;
+        }
+
+        /* Icon prev & next */
+        .fc .fc-prev-button,
+        .fc .fc-next-button {
+            padding: 0.35rem 0.6rem !important;
+            color: #4b5563 !important;
         }
 
         .fc .fc-list-day-cushion {
@@ -237,10 +318,12 @@
             top: 0;
             bottom: 0;
         }
-        .status-ready { background-color: #10b981; }
-        .status-cleanup { background-color: #f59e0b; }
-        .status-dirty { background-color: #ef4444; }
-        .status-ooo { background-color: #64748b; }
+        .status-ready { background-color: #10b981; }      /* Clean: Hijau */
+        .status-occupied { background-color: #ef4444; }   /* Occupied / In-House: Merah */
+        .status-cleanup,
+        .status-dirty { background-color: #f59e0b; }      /* Dirty / Cleaning: Kuning */
+        .status-ooo,
+        .status-maintenance { background-color: #64748b; }/* Maintenance: Abu-abu */
 
         .booking-bar {
             position: absolute;
@@ -270,11 +353,11 @@
             z-index: 25;
         }
 
-        .booking-bar-inhouse   { background-color: #7c3aed; }
-        .booking-bar-confirmed { background-color: #0ab39c; }
+        .booking-bar-inhouse   { background-color: #ef4444; } /* In-House / Occupied: Merah */
+        .booking-bar-confirmed { background-color: #0ab39c; } /* Confirmed: Teal / Hijau */
         .booking-bar-pending,
-        .booking-bar-new       { background-color: #f7b84b; }
-        .booking-bar-checkout  { background-color: #f06548; }
+        .booking-bar-new       { background-color: #f59e0b; } /* Pending: Kuning */
+        .booking-bar-checkout  { background-color: #f59e0b; } /* Checkout / Dirty: Kuning */
 
         .bar-row {
             display: flex;
@@ -468,12 +551,12 @@
                     <div class="d-flex align-items-center">
                         <div class="flex-grow-1">
                             <p class="text-uppercase fw-semibold fs-12 text-muted mb-1">Maintenance / OOO</p>
-                            <h4 class="mb-0 text-dark">{{ $rooms->whereIn('status', ['Out of Order', 'maintenance'])->count() }}</h4>
+                            <h4 class="mb-0 text-secondary">{{ $rooms->whereIn('status', ['Out of Order', 'maintenance'])->count() }}</h4>
                             <small class="text-muted">Out of order</small>
                         </div>
                         <div class="avatar-sm flex-shrink-0">
-                            <span class="avatar-title bg-dark-subtle rounded-circle fs-3">
-                                <i class="ri-settings-line text-dark"></i>
+                            <span class="avatar-title bg-secondary-subtle rounded-circle fs-3">
+                                <i class="ri-settings-line text-secondary"></i>
                             </span>
                         </div>
                     </div>
@@ -555,12 +638,24 @@
                     </div>
                 </div>
 
-                {{-- 1. FULLCALENDAR CONTAINER (Month, Week, List persis tampilan dulu) --}}
+                {{-- 1. FULLCALENDAR CONTAINER --}}
                 <div id="viewFullCalendarContainer" class="p-3">
-                    {{-- Legend Persis Tampilan Dulu --}}
-                    <div class="calendar-legend d-flex flex-wrap align-items-center justify-content-center gap-3 my-2 fs-12">
-                        <span class="d-inline-flex align-items-center"><span class="badge rounded-circle me-1" style="width: 12px; height: 12px; background-color: #7c3aed;">&nbsp;</span> In-House (Checked-In)</span>
-                        <span class="d-inline-flex align-items-center"><span class="badge bg-success rounded-circle me-1" style="width: 12px; height: 12px;">&nbsp;</span> Confirmed (Expected)</span>
+                    {{-- Legend & Quick Date Filter --}}
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-2 px-1">
+                        <div class="calendar-legend d-flex flex-wrap align-items-center gap-3 fs-12">
+                            <span class="d-inline-flex align-items-center"><span class="badge rounded-circle me-1" style="width: 12px; height: 12px; background-color: #ef4444;">&nbsp;</span> In-House (Checked-In)</span>
+                            <span class="d-inline-flex align-items-center"><span class="badge bg-success rounded-circle me-1" style="width: 12px; height: 12px;">&nbsp;</span> Confirmed (Expected)</span>
+                        </div>
+
+                        <div class="d-flex align-items-center gap-2">
+                            <label for="fcDatePicker" class="form-label mb-0 fs-12 fw-semibold text-muted text-nowrap">
+                                <i class="ri-calendar-event-line text-primary me-1"></i> Pilih Tanggal:
+                            </label>
+                            <input type="date" id="fcDatePicker" class="form-control form-control-sm bg-white" style="width: 145px;" value="{{ now()->format('Y-m-d') }}">
+                            <button type="button" class="btn btn-sm btn-outline-primary px-2" id="btnFcJumpToday" title="Lompat ke Hari Ini">
+                                <i class="ri-calendar-check-line me-1"></i> Hari Ini
+                            </button>
+                        </div>
                     </div>
 
                     {{-- Target Element FullCalendar --}}
@@ -603,7 +698,7 @@
                             <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3 fs-11 ms-auto">
                                 {{-- Booking Status Legend --}}
                                 <div class="d-flex align-items-center gap-2 bg-white px-2 py-1 rounded border">
-                                    <span class="d-inline-flex align-items-center"><span class="rounded-circle d-inline-block me-1" style="width: 9px; height: 9px; min-width: 9px; background-color: #7c3aed;"></span> In-House</span>
+                                    <span class="d-inline-flex align-items-center"><span class="rounded-circle d-inline-block me-1" style="width: 9px; height: 9px; min-width: 9px; background-color: #ef4444;"></span> In-House</span>
                                     <span class="d-inline-flex align-items-center"><span class="rounded-circle d-inline-block me-1" style="width: 9px; height: 9px; min-width: 9px; background-color: #0ab39c;"></span> Confirmed</span>
                                 </div>
 
@@ -613,8 +708,8 @@
                                 <div class="d-flex align-items-center flex-wrap gap-2 bg-white px-2 py-1 rounded border">
                                     <span class="text-muted fw-semibold" style="font-size: 10.5px;">Room:</span>
                                     <span class="d-inline-flex align-items-center" title="Ready / Clean"><span class="rounded-circle d-inline-block me-1" style="width: 9px; height: 9px; min-width: 9px; background-color: #10b981;"></span> Ready</span>
-                                    <span class="d-inline-flex align-items-center" title="Occupied / Clean up"><span class="rounded-circle d-inline-block me-1" style="width: 9px; height: 9px; min-width: 9px; background-color: #f59e0b;"></span> Occupied</span>
-                                    <span class="d-inline-flex align-items-center" title="Dirty / Checkout"><span class="rounded-circle d-inline-block me-1" style="width: 9px; height: 9px; min-width: 9px; background-color: #ef4444;"></span> Dirty</span>
+                                    <span class="d-inline-flex align-items-center" title="Occupied / In-House"><span class="rounded-circle d-inline-block me-1" style="width: 9px; height: 9px; min-width: 9px; background-color: #ef4444;"></span> Occupied</span>
+                                    <span class="d-inline-flex align-items-center" title="Dirty / Cleaning"><span class="rounded-circle d-inline-block me-1" style="width: 9px; height: 9px; min-width: 9px; background-color: #f59e0b;"></span> Dirty</span>
                                     <span class="d-inline-flex align-items-center" title="Maintenance / Out of Order"><span class="rounded-circle d-inline-block me-1" style="width: 9px; height: 9px; min-width: 9px; background-color: #64748b;"></span> OOO</span>
                                 </div>
                             </div>
@@ -643,6 +738,7 @@
 
                                     @foreach($days as $dayInfo)
                                         <th class="col-date-cell {{ $dayInfo['is_weekend'] ? 'weekend-col' : '' }} {{ $dayInfo['is_today'] ? 'today-col today-header' : '' }}"
+                                            @if($dayInfo['is_today']) id="col-today" @endif
                                             title="{{ $dayInfo['day_name'] }}, {{ $dayInfo['day'] }} {{ $startDate->format('M Y') }}">
                                             <div class="fw-bold fs-12">{{ $dayInfo['day_2digit'] }}</div>
                                             <div style="font-size: 9.5px; opacity: 0.85; font-weight: normal;">{{ substr($dayInfo['day_name'], 0, 2) }}</div>
@@ -661,15 +757,12 @@
                                         if (in_array($roomStatus, ['available', 'clean', 'ready'])) {
                                             $statusClass = 'status-ready';
                                             $statusLabel = 'Ready';
-                                        } elseif (in_array($roomStatus, ['room refresh', 'cleanup', 'clean up'])) {
-                                            $statusClass = 'status-cleanup';
-                                            $statusLabel = 'Clean up';
-                                        } elseif (in_array($roomStatus, ['checkout', 'dirty'])) {
-                                            $statusClass = 'status-dirty';
-                                            $statusLabel = 'Dirty';
                                         } elseif (in_array($roomStatus, ['in-house', 'checkin', 'occupied'])) {
-                                            $statusClass = 'status-cleanup';
+                                            $statusClass = 'status-occupied';
                                             $statusLabel = 'Occupied';
+                                        } elseif (in_array($roomStatus, ['room refresh', 'cleanup', 'clean up', 'checkout', 'dirty'])) {
+                                            $statusClass = 'status-dirty';
+                                            $statusLabel = in_array($roomStatus, ['room refresh', 'cleanup', 'clean up']) ? 'Cleaning' : 'Dirty';
                                         } else {
                                             $statusClass = 'status-ooo';
                                             $statusLabel = 'Maintenance';
@@ -693,9 +786,10 @@
                                             $bkCheckOut = \Carbon\Carbon::parse($bk->check_out);
 
                                             $sDay = $bkCheckIn->lt($startDate) ? 1 : (int) $bkCheckIn->format('j');
-                                            $eDay = $bkCheckOut->gt($endDate) ? ($daysInMonth + 1) : (int) $bkCheckOut->format('j');
+                                            $eDay = $bkCheckOut->gt($endDate) ? $daysInMonth : (int) $bkCheckOut->format('j');
 
-                                            $freeDay = ($eDay > $sDay) ? $eDay : ($sDay + 1);
+                                            // Balok mencakup tanggal check-in s.d. tanggal check-out (inklusif)
+                                            $freeDay = $eDay + 1;
 
                                             $assignedLane = -1;
                                             foreach ($lanes as $lIdx => $lEnd) {
@@ -734,7 +828,7 @@
                                         </td>
 
                                         <td class="col-room-status px-1 text-center fs-11 d-none d-md-table-cell" style="height: {{ $rowHeight }}px;">
-                                            <span class="badge {{ $statusClass === 'status-ready' ? 'bg-success-subtle text-success' : ($statusClass === 'status-cleanup' ? 'bg-warning-subtle text-warning' : ($statusClass === 'status-dirty' ? 'bg-danger-subtle text-danger' : 'bg-secondary-subtle text-secondary')) }}" style="font-size: 10px; padding: 2px 5px;">
+                                            <span class="badge {{ $statusClass === 'status-ready' ? 'bg-success-subtle text-success' : ($statusClass === 'status-occupied' ? 'bg-danger-subtle text-danger' : ($statusClass === 'status-dirty' ? 'bg-warning-subtle text-warning' : 'bg-secondary-subtle text-secondary')) }}" style="font-size: 10px; padding: 2px 5px;">
                                                 {{ $statusLabel }}
                                             </span>
                                         </td>
@@ -742,7 +836,6 @@
                                         @foreach($days as $dayIndex => $dayInfo)
                                             <td class="col-date-cell date-cell-empty {{ $dayInfo['is_weekend'] ? 'weekend-col' : '' }} {{ $dayInfo['is_today'] ? 'today-col' : '' }}"
                                                 style="height: {{ $rowHeight }}px;"
-                                                @if($dayInfo['is_today']) id="col-today" @endif
                                                 onclick="openQuickBooking('{{ $room->room_number }}', '{{ $dayInfo['date_string'] }}')"
                                                 title="Klik untuk reservasi Kamar {{ $room->room_number }} tanggal {{ $dayInfo['date_string'] }}">
 
@@ -754,15 +847,16 @@
 
                                                             $startDay = $bkCheckIn->lt($startDate) ? 1 : (int) $bkCheckIn->format('j');
                                                             if ($bkCheckOut->gt($endDate)) {
-                                                                $endDay = $daysInMonth + 1;
+                                                                $endDay = $daysInMonth;
                                                             } else {
                                                                 $endDay = (int) $bkCheckOut->format('j');
                                                             }
 
-                                                            $spanDays = max(1, $endDay - $startDay);
-                                                            if ($bkCheckIn->format('Y-m-d') === $bkCheckOut->format('Y-m-d')) {
-                                                                $spanDays = 1;
-                                                            }
+                                                            // Rentang balok diperpanjang sampai tanggal checkout (inklusif)
+                                                            $spanDays = max(1, ($endDay - $startDay) + 1);
+
+                                                            // Durasi menginap malam sebenarnya untuk teks dan tooltip
+                                                            $stayNights = max(1, $bkCheckIn->diffInDays($bkCheckOut));
 
                                                             $laneIdx = $bookingLanes[$bk->id] ?? 0;
                                                             if ($totalLanes > 1) {
@@ -803,7 +897,7 @@
                                                             }
 
                                                             $guestDisplayName = $bk->guest->name ?? ('#' . $bk->id);
-                                                            $fullTooltip = "Booking #{$bk->id} | {$guestDisplayName} | " . $bkCheckIn->format('d M') . " - " . $bkCheckOut->format('d M') . " (" . $spanDays . " malam) | Status: " . ucfirst($statusDisplay) . " | Bayar: " . strtoupper($payStatusText);
+                                                            $fullTooltip = "Booking #{$bk->id} | {$guestDisplayName} | " . $bkCheckIn->format('d M') . " - " . $bkCheckOut->format('d M') . " (" . $stayNights . " malam) | Status: " . ucfirst($statusDisplay) . " | Bayar: " . strtoupper($payStatusText);
                                                         @endphp
 
                                                         <a href="{{ route('bookings.show', $bk->id) }}"
@@ -842,7 +936,7 @@
                                                                         <span class="bar-status-badge">{{ $statusDisplay }}</span>
                                                                     </div>
                                                                     <div class="bar-row mt-1">
-                                                                        <span class="bar-subtitle fs-10">{{ $bkCheckIn->format('d M') }} - {{ $bkCheckOut->format('d M') }} ({{ $spanDays }} malam)</span>
+                                                                        <span class="bar-subtitle fs-10">{{ $bkCheckIn->format('d M') }} - {{ $bkCheckOut->format('d M') }} ({{ $stayNights }} malam)</span>
                                                                         <span class="bar-pay-pill">{{ $payStatusText }}</span>
                                                                     </div>
                                                                 @endif
@@ -989,7 +1083,7 @@
 
                         {{-- In-House Section --}}
                         <div class="mb-4">
-                            <h6 class="text-uppercase fw-bold fs-11 mb-3 border-bottom pb-2" style="color: #7c3aed;">
+                            <h6 class="text-danger text-uppercase fw-bold fs-11 mb-3 border-bottom pb-2">
                                 <i class="ri-user-follow-line me-1"></i> In-House (Occupied)
                             </h6>
                             @php $inHouseRooms = $rooms->where('status', 'In-House')->groupBy('roomType.name'); @endphp
@@ -998,8 +1092,7 @@
                                     <small class="text-muted fw-semibold fs-10">{{ $typeName }}</small>
                                     <div class="d-flex flex-wrap gap-1 mt-1">
                                         @foreach($roomGroup as $room)
-                                            <span class="badge p-2 badge-room text-white"
-                                               style="background-color: #7c3aed;"
+                                            <span class="badge bg-danger p-2 badge-room text-white"
                                                title="Occupied: Room {{ $room->room_number }}">
                                                 {{ $room->room_number }}
                                             </span>
@@ -1036,8 +1129,8 @@
 
                         {{-- Dirty / Checkout Section --}}
                         <div class="mb-4">
-                            <h6 class="text-danger text-uppercase fw-bold fs-11 mb-3 border-bottom pb-2">
-                                <i class="ri-brush-line me-1"></i> Dirty (Checked-out)
+                            <h6 class="text-warning text-uppercase fw-bold fs-11 mb-3 border-bottom pb-2">
+                                <i class="ri-brush-line me-1"></i> Dirty / Cleaning (Checked-out)
                             </h6>
                             @php $dirtyRoomsList = $rooms->whereIn('status', ['Checkout', 'Room Refresh', 'dirty'])->groupBy('roomType.name'); @endphp
                             @forelse($dirtyRoomsList as $typeName => $roomGroup)
@@ -1046,7 +1139,7 @@
                                     <div class="d-flex flex-wrap gap-1 mt-1">
                                         @foreach($roomGroup as $room)
                                             <a href="{{ route('housekeeping.index') }}"
-                                               class="badge bg-danger text-white p-2 badge-room"
+                                               class="badge bg-warning text-dark p-2 badge-room"
                                                title="{{ $room->status }}: Room {{ $room->room_number }}">
                                                 {{ $room->room_number }}
                                             </a>
@@ -1060,13 +1153,13 @@
 
                         {{-- Maintenance Section --}}
                         <div class="mb-0">
-                            <h6 class="text-dark text-uppercase fw-bold fs-11 mb-3 border-bottom pb-2">
+                            <h6 class="text-secondary text-uppercase fw-bold fs-11 mb-3 border-bottom pb-2">
                                 <i class="ri-settings-line me-1"></i> Maintenance / OOO
                             </h6>
                             @php $maintenanceRoomsList = $rooms->whereIn('status', ['Out of Order', 'maintenance']); @endphp
                             <div class="d-flex flex-wrap gap-1">
                                 @forelse($maintenanceRoomsList as $room)
-                                    <span class="badge bg-dark text-white border border-dark p-2 badge-room" title="{{ $room->status }}">
+                                    <span class="badge bg-secondary text-white border border-secondary p-2 badge-room" title="{{ $room->status }}">
                                         {{ $room->room_number }}
                                     </span>
                                 @empty
@@ -1131,28 +1224,39 @@
 @endsection
 
 @php
-    $fcEvents = $bookings->map(function($b) {
-        $colorClass = 'bg-warning border-warning';
+    $sortedBookingsForFc = $bookings->sort(function($a, $b) {
+        $roomA = (int) preg_replace('/\D/', '', $a->room->room_number ?? '9999');
+        $roomB = (int) preg_replace('/\D/', '', $b->room->room_number ?? '9999');
+        if ($roomA === $roomB) {
+            return strcmp($a->guest->name ?? '', $b->guest->name ?? '');
+        }
+        return $roomA - $roomB;
+    });
+
+    $fcEvents = $sortedBookingsForFc->map(function($b) {
+        $colorClass = 'bg-warning border-warning text-dark';
         if ($b->status === 'checked_in') {
             $colorClass = 'fc-event-inhouse';
         } elseif ($b->status === 'confirmed') {
-            $colorClass = 'bg-success border-success';
+            $colorClass = 'bg-success border-success text-white';
         } elseif ($b->status === 'checked_out') {
-            $colorClass = 'bg-danger border-danger';
+            $colorClass = 'bg-warning border-warning text-dark';
         }
 
+        $roomNum = (int) preg_replace('/\D/', '', $b->room->room_number ?? '9999');
         $roomLabel = $b->is_custom ? '[C]' : ('R-' . ($b->room->room_number ?? '?'));
         $guestLabel = $b->guest->name ?? 'Guest';
 
         return [
             'id' => (string) $b->id,
             'title' => $roomLabel . ': ' . $guestLabel,
+            'room_number' => $roomNum,
             'start' => \Carbon\Carbon::parse($b->check_in)->format('Y-m-d'),
             'end' => \Carbon\Carbon::parse($b->check_out)->format('Y-m-d'),
             'url' => route('bookings.show', $b->id),
             'className' => $colorClass . ' text-white',
         ];
-    });
+    })->values();
 @endphp
 
 @section('script')
@@ -1160,6 +1264,8 @@
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             const isMobile = window.innerWidth < 768;
+            const todayDateStr = '{{ now()->format("Y-m-d") }}';
+            const initialCalDate = '{{ ($year == now()->year && $month == now()->month) ? now()->format("Y-m-d") : sprintf("%04d-%02d-01", $year, $month) }}';
 
             // 1. Deklarasikan SEMUA elemen DOM di baris teratas (Hanya SATU KALI deklarasi)
             const btnModeTimeline = document.getElementById('btnModeTimeline');
@@ -1180,13 +1286,15 @@
             const todayCol = document.getElementById('col-today');
             const btnScrollToday = document.getElementById('btnScrollToday');
             const calendarEl = document.getElementById('calendar');
+            const fcDatePicker = document.getElementById('fcDatePicker');
+            const btnFcJumpToday = document.getElementById('btnFcJumpToday');
 
             let calendar = null;
 
             // 2. Normalisasi nama view (Hanya List dan Timeline)
             function normalizeViewName(viewName) {
                 if (viewName === 'timeline') return 'timeline';
-                return 'listMonth';
+                return 'list';
             }
 
             // 3. Fungsi sinkronisasi tombol switcher
@@ -1194,6 +1302,17 @@
                 const isTimeline = (normalizeViewName(rawName) === 'timeline');
                 if (btnModeTimeline) btnModeTimeline.className = isTimeline ? 'btn btn-primary' : 'btn btn-outline-secondary';
                 if (btnModeList) btnModeList.className = !isTimeline ? 'btn btn-primary' : 'btn btn-outline-secondary';
+            }
+
+            // Scroll ke tanggal tertentu pada List View jika dalam mode listMonth/listWeek
+            function scrollToDateInList(dateStr) {
+                const targetDayEl = document.querySelector(`.fc-list-day[data-date="${dateStr}"]`);
+                if (targetDayEl) {
+                    targetDayEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    targetDayEl.style.transition = 'background-color 0.4s ease';
+                    targetDayEl.style.backgroundColor = '#fef08a';
+                    setTimeout(() => { targetDayEl.style.backgroundColor = ''; }, 1200);
+                }
             }
 
             // 4. Fungsi pindah view (Timeline vs List)
@@ -1205,39 +1324,60 @@
                     if (zoomControlWrapper) zoomControlWrapper.style.setProperty('display', 'flex', 'important');
                     syncActiveSwitcher('timeline');
                     localStorage.setItem('hms_cal_active_view', 'timeline');
+                    setTimeout(scrollToToday, 100);
                 } else {
                     if (viewTimelineContainer) viewTimelineContainer.style.setProperty('display', 'none', 'important');
                     if (viewFullCalendarContainer) viewFullCalendarContainer.style.setProperty('display', 'block', 'important');
                     if (zoomControlWrapper) zoomControlWrapper.style.setProperty('display', 'none', 'important');
 
+                    const subView = localStorage.getItem('hms_cal_list_subview') || 'listDay';
                     if (calendar) {
-                        if (!calendar.view || calendar.view.type !== 'listMonth') {
-                            calendar.changeView('listMonth');
+                        if (!calendar.view || calendar.view.type !== subView) {
+                            calendar.changeView(subView);
                         }
                         setTimeout(() => calendar.updateSize(), 50);
                     }
-                    syncActiveSwitcher('listMonth');
-                    localStorage.setItem('hms_cal_active_view', 'listMonth');
+                    syncActiveSwitcher('list');
+                    localStorage.setItem('hms_cal_active_view', 'list');
                 }
             }
 
-            // 5. Inisialisasi FullCalendar (Mode ListMonth Murni)
+            // 5. Inisialisasi FullCalendar (Mendukung ListDay / ListWeek / ListMonth)
             if (calendarEl) {
                 const fcEvents = @json($fcEvents);
+                const savedListSubView = localStorage.getItem('hms_cal_list_subview') || 'listDay';
 
                 calendar = new FullCalendar.Calendar(calendarEl, {
-                    initialView: 'listMonth',
+                    initialView: savedListSubView,
+                    initialDate: initialCalDate,
                     dayMaxEvents: isMobile ? 2 : 4,
                     dayMaxEventRows: isMobile ? 3 : 5,
+                    customButtons: {
+                        todayCustom: {
+                            text: 'Today',
+                            click: function() {
+                                calendar.today();
+                                if (fcDatePicker) {
+                                    fcDatePicker.value = todayDateStr;
+                                }
+                                if (calendar.view.type === 'listMonth') {
+                                    setTimeout(() => scrollToDateInList(todayDateStr), 50);
+                                }
+                            }
+                        }
+                    },
                     headerToolbar: {
-                        left: 'prev,next today',
+                        left: 'prev,next todayCustom',
                         center: 'title',
-                        right: ''
+                        right: 'listDay,listWeek,listMonth'
                     },
                     buttonText: {
-                        today: 'Today',
-                        listMonth: 'List'
+                        todayCustom: 'Today',
+                        listDay: 'Per Hari (Harian)',
+                        listWeek: 'Mingguan',
+                        listMonth: 'Bulanan'
                     },
+                    eventOrder: 'room_number,title',
                     dayHeaderFormat: { weekday: 'short' },
                     themeSystem: 'bootstrap5',
                     events: fcEvents,
@@ -1288,19 +1428,53 @@
                         return false;
                     },
                     datesSet: function(info) {
+                        if (['listDay', 'listWeek', 'listMonth'].includes(info.view.type)) {
+                            localStorage.setItem('hms_cal_list_subview', info.view.type);
+                        }
                         syncActiveSwitcher(info.view.type);
+
+                        if (fcDatePicker && calendar) {
+                            const curDate = calendar.getDate();
+                            const y = curDate.getFullYear();
+                            const m = String(curDate.getMonth() + 1).padStart(2, '0');
+                            const d = String(curDate.getDate()).padStart(2, '0');
+                            fcDatePicker.value = `${y}-${m}-${d}`;
+                        }
                     }
                 });
 
                 calendar.render();
             }
 
+            // Quick Date Jump Listener
+            if (fcDatePicker) {
+                fcDatePicker.addEventListener('change', function() {
+                    if (calendar && this.value) {
+                        calendar.gotoDate(this.value);
+                    }
+                });
+            }
+
+            if (btnFcJumpToday) {
+                btnFcJumpToday.addEventListener('click', function() {
+                    if (calendar) {
+                        calendar.today();
+                        if (fcDatePicker) {
+                            fcDatePicker.value = todayDateStr;
+                        }
+                        if (calendar.view.type === 'listMonth') {
+                            setTimeout(() => scrollToDateInList(todayDateStr), 50);
+                        }
+                    }
+                });
+            }
+
             // 6. Pasang Event Listener Tombol Switcher
             if (btnModeTimeline) btnModeTimeline.addEventListener('click', () => switchView('timeline'));
-            if (btnModeList) btnModeList.addEventListener('click', () => switchView('listMonth'));
+            if (btnModeList) btnModeList.addEventListener('click', () => switchView('list'));
 
-            // Aktifkan view yang tersimpan atau default ke listMonth
-            const savedActiveView = localStorage.getItem('hms_cal_active_view') || 'listMonth';
+            // Aktifkan view yang tersimpan atau default ke list
+            const savedActiveView = localStorage.getItem('hms_cal_active_view') || 'list';
             switchView(savedActiveView);
 
             // 7. Zoom Controller Timeline Matrix
@@ -1340,19 +1514,26 @@
 
             // 9. Auto-scroll ke Tanggal Hari Ini jika di mode timeline
             function scrollToToday() {
-                if (todayCol && matrixScrollContainer) {
-                    const colLeft = todayCol.offsetLeft;
-                    matrixScrollContainer.scrollLeft = Math.max(0, colLeft - 320);
+                const todayHeader = document.getElementById('col-today');
+                if (todayHeader && matrixScrollContainer) {
+                    const containerRect = matrixScrollContainer.getBoundingClientRect();
+                    const headerRect = todayHeader.getBoundingClientRect();
+                    const scrollLeftTarget = matrixScrollContainer.scrollLeft + (headerRect.left - containerRect.left) - (containerRect.width / 2) + (headerRect.width / 2);
+                    matrixScrollContainer.scrollTo({
+                        left: Math.max(0, scrollLeftTarget),
+                        behavior: 'smooth'
+                    });
                 }
             }
 
-            if (todayCol) {
+            if (document.getElementById('col-today')) {
                 setTimeout(scrollToToday, 250);
             }
 
             if (btnScrollToday) {
                 btnScrollToday.addEventListener('click', function(e) {
-                    if (todayCol) {
+                    const todayHeader = document.getElementById('col-today');
+                    if (todayHeader) {
                         e.preventDefault();
                         scrollToToday();
                     }

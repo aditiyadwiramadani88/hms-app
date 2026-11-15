@@ -108,6 +108,21 @@
                                     </td>
                                 </tr>
 
+                                @empty
+                                <tr>
+                                    <td colspan="4" class="text-center text-muted py-4">Belum ada gudang terdaftar di cabang ini.</td>
+                                </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- Modals diletakkan di luar tabel agar struktur DOM HTML valid dan tidak merusak layout --}}
+    @foreach($warehouses as $wh)
                                 {{-- Modal Detail Barang di Gudang / Etalase --}}
                                 <div class="modal fade" id="detailModal{{ $wh->id }}" tabindex="-1" aria-labelledby="detailModalLabel{{ $wh->id }}" aria-hidden="true">
                                     <div class="modal-dialog modal-xl modal-dialog-scrollable">
@@ -349,18 +364,7 @@
                                         </div>
                                     </div>
                                 </div>
-                                @empty
-                                <tr>
-                                    <td colspan="4" class="text-center text-muted py-4">Belum ada gudang terdaftar di cabang ini.</td>
-                                </tr>
-                                @endforelse
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
+    @endforeach
 @endsection
 @section('script')
 <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/toastify-js"></script>

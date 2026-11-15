@@ -59,23 +59,30 @@
                         </div>
 
                         <div class="border rounded p-3 bg-light mb-3">
-                            <h6 class="mb-3">Pilih Barang & Jumlah</h6>
+                            <h6 class="mb-3"><i class="ri-shopping-cart-2-line me-1 text-primary"></i> Pilih Barang, Jumlah & Keterangan</h6>
                             <div class="row g-3">
-                                <div class="col-md-6">
-                                    <label class="form-label">Barang</label>
+                                <div class="col-md-5">
+                                    <label class="form-label">Barang <span class="text-danger">*</span></label>
                                     <select name="items[0][inventory_id]" class="form-select" required>
                                         <option value="">-- Pilih Barang --</option>
                                         @foreach($inventories as $inv)
-                                            <option value="{{ $inv->id }}">{{ $inv->name }} (Stok saat ini: {{ $inv->stock }})</option>
+                                            <option value="{{ $inv->id }}">{{ $inv->name }} (Stok Total: {{ $inv->stock }})</option>
                                         @endforeach
                                     </select>
                                 </div>
-                                <div class="col-md-3">
-                                    <label class="form-label">Jumlah Pindah</label>
+                                <div class="col-md-2">
+                                    <label class="form-label">Jumlah Pindah <span class="text-danger">*</span></label>
                                     <input type="number" name="items[0][quantity]" class="form-control" required min="1" value="1">
                                 </div>
+                                <div class="col-md-5">
+                                    <label class="form-label">Keterangan / Keperluan Pengambilan</label>
+                                    <input type="text" name="notes" class="form-control" placeholder="Contoh: Restock etalase shift siang, ambil sprei, dll.">
+                                </div>
                             </div>
-                            <p class="text-muted small mt-2 mb-0">*Catatan: Untuk transfer banyak barang sekaligus, UI ini bisa dikembangkan lebih lanjut dengan Javascript.</p>
+                            <div class="d-flex align-items-center mt-2 text-muted small">
+                                <i class="ri-user-follow-line text-info me-1"></i>
+                                <span>Mutasi ini akan dicatat otomatis atas nama akun: <strong class="text-dark">{{ auth()->user()->name ?? 'User' }}</strong></span>
+                            </div>
                         </div>
 
                         <button type="submit" class="btn btn-primary" data-submit-protect="true">Lakukan Mutasi</button>
@@ -100,23 +107,45 @@
                                     <th>Dari</th>
                                     <th>Ke</th>
                                     <th>Items</th>
+                                    <th>Petugas (Akun)</th>
+                                    <th>Keterangan</th>
                                     <th>Status</th>
-                                    <th>Tanggal</th>
+                                    <th>Tanggal & Jam</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 @forelse($transfers as $tr)
                                 <tr>
                                     <td><code>{{ $tr->transfer_number }}</code></td>
-                                    <td>{{ $tr->fromWarehouse->name ?? '-' }}</td>
-                                    <td>{{ $tr->toWarehouse->name ?? '-' }}</td>
+                                    <td><span class="badge bg-light text-dark border">{{ $tr->fromWarehouse->name ?? '-' }}</span></td>
+                                    <td><span class="badge bg-light text-dark border">{{ $tr->toWarehouse->name ?? '-' }}</span></td>
                                     <td>
                                         @if($tr->items->count() > 0)
-                                            <button class="btn btn-link btn-sm p-0 text-decoration-none" type="button" data-bs-toggle="collapse" data-bs-target="#trItems{{ $tr->id }}">
+                                            <button class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" type="button" data-bs-toggle="collapse" data-bs-target="#trItems{{ $tr->id }}">
                                                 {{ $tr->items->count() }} item <i class="ri-arrow-down-s-line"></i>
                                             </button>
                                         @else
                                             <span class="text-muted">-</span>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        <div class="d-flex align-items-center">
+                                            <div class="avatar-xs me-2">
+                                                <span class="avatar-title rounded-circle bg-primary-subtle text-primary fw-semibold fs-12">
+                                                    {{ strtoupper(substr($tr->creator->name ?? 'U', 0, 1)) }}
+                                                </span>
+                                            </div>
+                                            <div>
+                                                <h6 class="fs-13 mb-0">{{ $tr->creator->name ?? 'System' }}</h6>
+                                                <small class="text-muted">{{ $tr->creator?->roles?->first()?->name ?? 'Staff' }}</small>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        @if($tr->notes)
+                                            <span class="text-body">{{ $tr->notes }}</span>
+                                        @else
+                                            <span class="text-muted fst-italic">-</span>
                                         @endif
                                     </td>
                                     <td>
@@ -130,16 +159,21 @@
                                             <span class="badge bg-danger">{{ $tr->status }}</span>
                                         @endif
                                     </td>
-                                    <td>{{ $tr->transfer_date->format('d M Y') }}</td>
+                                    <td>
+                                        <div>{{ $tr->transfer_date ? $tr->transfer_date->format('d M Y') : $tr->created_at->format('d M Y') }}</div>
+                                        <small class="text-muted">{{ $tr->created_at->format('H:i') }} WIB</small>
+                                    </td>
                                 </tr>
                                 @if($tr->items->count() > 0)
                                 <tr class="collapse" id="trItems{{ $tr->id }}">
-                                    <td colspan="6" class="p-0">
-                                        <div class="bg-light-subtle p-2 ps-4">
+                                    <td colspan="8" class="p-0">
+                                        <div class="bg-light-subtle p-3 ps-4 border-start border-3 border-primary">
+                                            <div class="fw-semibold text-muted fs-12 mb-1">Rincian Barang Dimutasi:</div>
                                             @foreach($tr->items as $item)
-                                            <small class="d-block text-muted">
-                                                • {{ $item->inventory->name ?? 'Item #'.$item->inventory_id }} — {{ $item->quantity }} pcs
-                                            </small>
+                                            <div class="text-dark fs-13 py-1">
+                                                <i class="ri-checkbox-blank-circle-fill text-primary fs-9 me-2"></i>
+                                                <strong>{{ $item->inventory->name ?? 'Item #'.$item->inventory_id }}</strong>: <span class="badge bg-info-subtle text-info">{{ $item->quantity }} pcs</span>
+                                            </div>
                                             @endforeach
                                         </div>
                                     </td>
@@ -147,7 +181,7 @@
                                 @endif
                                 @empty
                                 <tr>
-                                    <td colspan="6" class="text-center text-muted py-4">Belum ada riwayat transfer.</td>
+                                    <td colspan="8" class="text-center text-muted py-4">Belum ada riwayat transfer.</td>
                                 </tr>
                                 @endforelse
                             </tbody>
