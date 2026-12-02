@@ -77,10 +77,12 @@ class WarehouseTransferController extends Controller
                     ->first();
 
                 if (!$sourceStock) {
+                    $hasAnyStocks = InventoryWarehouseStock::where('inventory_id', $inventory->id)->exists();
+                    $seedStock = (!$hasAnyStocks && $fromWarehouse->type === 'display') ? max(0, (int) $inventory->stock) : 0;
                     $sourceStock = InventoryWarehouseStock::create([
                         'inventory_id' => $inventory->id,
                         'warehouse_id' => $request->from_warehouse_id,
-                        'stock' => max(0, (int) $inventory->stock),
+                        'stock' => $seedStock,
                     ]);
                 }
 
@@ -127,8 +129,11 @@ class WarehouseTransferController extends Controller
 
                 $targetStock->increment('stock', $item['quantity']);
 
-                if ($isCrossBranch) {
-                    $targetInventory->increment('stock', $item['quantity']);
+                $stockService = app(\App\Services\InventoryStockService::class);
+                $stockService->syncInventoryTotalStock($inventory);
+
+                if ($isCrossBranch && isset($targetInventory)) {
+                    $stockService->syncInventoryTotalStock($targetInventory);
                 }
 
                 // Log into InventoryMutation so mutation history tracks this transfer

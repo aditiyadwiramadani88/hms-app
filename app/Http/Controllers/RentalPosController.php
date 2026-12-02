@@ -261,21 +261,12 @@ class RentalPosController extends Controller
 
         \Illuminate\Support\Facades\DB::transaction(function () use ($order, $validated) {
             $order->load('items.inventory');
-            $primaryWarehouse = \App\Models\Warehouse::where('hotel_id', $order->hotel_id)->orderBy('id')->first();
+            $stockService = app(\App\Services\InventoryStockService::class);
 
             foreach ($order->items as $item) {
-                if ($item->inventory_id) {
-                    // Restore available stock on inventory
-                    \App\Models\Inventory::where('id', $item->inventory_id)->increment('stock', $item->quantity);
-
-                    // Restore warehouse stock
-                    if ($primaryWarehouse) {
-                        $whStock = \App\Models\InventoryWarehouseStock::firstOrCreate([
-                            'inventory_id' => $item->inventory_id,
-                            'warehouse_id' => $primaryWarehouse->id,
-                        ], ['stock' => 0]);
-                        $whStock->increment('stock', $item->quantity);
-                    }
+                if ($item->inventory_id && $item->inventory) {
+                    $stockService->restoreFromSale($item->inventory, (int) $item->quantity, true);
+                    $primaryWarehouse = $stockService->getPrimaryWarehouse((int) $order->hotel_id);
 
                     // Record inventory mutation (IN / Pengembalian)
                     \App\Models\InventoryMutation::create([

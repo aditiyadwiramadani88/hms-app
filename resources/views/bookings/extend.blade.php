@@ -127,6 +127,7 @@
                         {{-- Toggle Include Breakfast --}}
                         <div class="mb-3">
                             <div class="form-check form-switch form-switch-md">
+                                <input type="hidden" name="include_breakfast" value="0">
                                 <input class="form-check-input" type="checkbox" name="include_breakfast" id="include_breakfast" value="1"
                                        {{ old('include_breakfast', $booking->include_breakfast) ? 'checked' : '' }}
                                        {{ !empty($isBlocked) && $isBlocked ? 'disabled' : '' }}>

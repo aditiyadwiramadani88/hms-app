@@ -67,8 +67,17 @@
                                     @forelse($inventoryItems as $item)
                                     <tr class="item-row" data-name="{{ strtolower($item->name) }}" data-category="{{ $item->category?->name ?? 'Uncategorized' }}">
                                         <td class="ps-3">
+                                            @php
+                                                $sellable = $item->sellable_stock ?? $item->stock;
+                                                $gudang = $item->gudang_stock ?? 0;
+                                            @endphp
                                             <div class="fw-medium">{{ $item->name }}</div>
-                                            <small class="text-muted">Stock: {{ $item->stock }} {{ $item->unit }}</small>
+                                            <small class="{{ $sellable <= 0 ? 'text-danger fw-semibold' : 'text-muted' }}">
+                                                {{ !empty($item->has_warehouses) ? 'Etalase' : 'Stock' }}: {{ $sellable }} {{ $item->unit }}
+                                            </small>
+                                            @if($gudang > 0)
+                                                <small class="text-info ms-1">(Gudang: {{ $gudang }})</small>
+                                            @endif
                                         </td>
                                         <td><span class="badge bg-light text-dark border">{{ $item->category?->name ?? '-' }}</span></td>
                                         <td class="text-end fw-semibold text-primary">Rp {{ number_format($item->price_per_unit, 0, ',', '.') }}</td>

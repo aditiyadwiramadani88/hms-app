@@ -105,7 +105,7 @@ class PurchaseController extends Controller
                 if ($purchase->status == 'received') {
                     $inventory = Inventory::find($itemData['inventory_id']);
                     if ($inventory) {
-                        $inventory->stock += $qty;
+                        $stockService = app(\App\Services\InventoryStockService::class);
                         $inventory->purchase_price = $unitPrice;
                         $inventory->save();
 
@@ -114,6 +114,7 @@ class PurchaseController extends Controller
                             ['stock' => 0]
                         );
                         $warehouseStock->increment('stock', $qty);
+                        $stockService->syncInventoryTotalStock($inventory);
 
                         InventoryMutation::create([
                             'inventory_id' => $inventory->id,
@@ -188,10 +189,10 @@ class PurchaseController extends Controller
             // When changing to 'received', add to inventory + the chosen warehouse's stock
             if ($newStatus === 'received' && $oldStatus !== 'received') {
                 $purchase->load('items');
+                $stockService = app(\App\Services\InventoryStockService::class);
                 foreach ($purchase->items as $item) {
                     $inventory = Inventory::find($item->inventory_id);
                     if ($inventory) {
-                        $inventory->stock += $item->quantity;
                         $inventory->purchase_price = $item->price;
                         $inventory->save();
 
@@ -200,6 +201,7 @@ class PurchaseController extends Controller
                             ['stock' => 0]
                         );
                         $warehouseStock->increment('stock', $item->quantity);
+                        $stockService->syncInventoryTotalStock($inventory);
 
                         InventoryMutation::create([
                             'inventory_id' => $inventory->id,
@@ -217,17 +219,21 @@ class PurchaseController extends Controller
             // When changing away from 'received', remove from inventory + the warehouse it was placed in
             if ($newStatus !== 'received' && $oldStatus === 'received') {
                 $purchase->load('items');
+                $stockService = app(\App\Services\InventoryStockService::class);
                 foreach ($purchase->items as $item) {
                     $inventory = Inventory::find($item->inventory_id);
                     if ($inventory) {
-                        $inventory->stock = max(0, $inventory->stock - $item->quantity);
-                        $inventory->save();
-
                         if ($purchase->warehouse_id) {
                             $warehouseStock = InventoryWarehouseStock::where('inventory_id', $inventory->id)
                                 ->where('warehouse_id', $purchase->warehouse_id)
                                 ->first();
-                            $warehouseStock?->decrement('stock', min($item->quantity, $warehouseStock->stock));
+                            if ($warehouseStock) {
+                                $warehouseStock->decrement('stock', min($item->quantity, $warehouseStock->stock));
+                            }
+                            $stockService->syncInventoryTotalStock($inventory);
+                        } else {
+                            $inventory->stock = max(0, $inventory->stock - $item->quantity);
+                            $inventory->save();
                         }
 
                         InventoryMutation::create([
@@ -266,12 +272,24 @@ class PurchaseController extends Controller
             // Revert stock if purchase was 'received'
             if ($purchase->status === 'received') {
                 $purchase->load('items');
+                $stockService = app(\App\Services\InventoryStockService::class);
                 foreach ($purchase->items as $item) {
                     $inventory = Inventory::find($item->inventory_id);
                     if ($inventory) {
                         $revertQty = min($item->quantity, $inventory->stock);
-                        $inventory->stock = max(0, $inventory->stock - $item->quantity);
-                        $inventory->save();
+                        if ($purchase->warehouse_id) {
+                            $warehouseStock = InventoryWarehouseStock::where('inventory_id', $inventory->id)
+                                ->where('warehouse_id', $purchase->warehouse_id)
+                                ->first();
+                            if ($warehouseStock) {
+                                $revertQty = min($item->quantity, $warehouseStock->stock);
+                                $warehouseStock->decrement('stock', $revertQty);
+                            }
+                            $stockService->syncInventoryTotalStock($inventory);
+                        } else {
+                            $inventory->stock = max(0, $inventory->stock - $item->quantity);
+                            $inventory->save();
+                        }
 
                         if ($revertQty > 0) {
                             \App\Models\InventoryMutation::create([

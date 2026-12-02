@@ -12,6 +12,12 @@ use Illuminate\Support\Facades\DB;
 
 class PosService
 {
+    protected InventoryStockService $stockService;
+
+    public function __construct(?InventoryStockService $stockService = null)
+    {
+        $this->stockService = $stockService ?? new InventoryStockService();
+    }
     /**
      * Create a POS order with items.
      *
@@ -119,27 +125,15 @@ class PosService
                     'subtotal' => $itemSubtotal,
                 ]);
 
-                // Decrement inventory if linked (tracks available rental stock)
+                // Decrement inventory & Etalase warehouse stock if linked
                 if (isset($item['inventory_id'])) {
                     $inventory = Inventory::find($item['inventory_id']);
                     if ($inventory) {
-                        $this->updateInventory($inventory, $quantity);
-
-                        // Also decrement display/default warehouse stock if exists
-                        $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', $inventory->hotel_id)
-                            ->where('type', 'display')
-                            ->first() ?? \App\Models\Warehouse::where('hotel_id', $inventory->hotel_id)->first();
-                        if ($defaultWarehouse) {
-                            $whStock = \App\Models\InventoryWarehouseStock::where('inventory_id', $inventory->id)
-                                ->where('warehouse_id', $defaultWarehouse->id)
-                                ->first();
-                            if ($whStock && $whStock->stock >= $quantity) {
-                                $whStock->decrement('stock', $quantity);
-                            }
-                        }
+                        $isRentalOrder = ($data['order_type'] ?? '') === 'rental';
+                        $this->updateInventory($inventory, (int) $quantity, $isRentalOrder);
 
                         // Log mutation for rental
-                        if (($data['order_type'] ?? '') === 'rental') {
+                        if ($isRentalOrder) {
                             \App\Models\InventoryMutation::create([
                                 'hotel_id' => $inventory->hotel_id,
                                 'inventory_id' => $inventory->id,
@@ -324,11 +318,12 @@ class PosService
                 throw new \Exception('Cannot delete item from a paid or cancelled order.');
             }
 
-            // Restore inventory if applicable
+            // Restore inventory & warehouse stock if applicable
             if ($item->inventory_id) {
                 $inventory = Inventory::find($item->inventory_id);
                 if ($inventory) {
-                    $inventory->increment('stock', $item->quantity);
+                    $isRental = ($order->order_type ?? '') === 'rental';
+                    $this->stockService->restoreFromSale($inventory, (int) $item->quantity, $isRental);
                 }
             }
 
@@ -354,29 +349,25 @@ class PosService
     }
 
     /**
-     * Decrement inventory stock.
+     * Decrement inventory & Etalase stock for a sale.
      *
      * @param Inventory $item
      * @param int $quantity
+     * @param bool $isRental
      * @return Inventory
      * @throws \Exception
      */
-    public function updateInventory(Inventory $item, int $quantity): Inventory
+    public function updateInventory(Inventory $item, int $quantity, bool $isRental = false): Inventory
     {
-        if ($item->stock < $quantity) {
-            throw new \Exception("Insufficient stock for {$item->name}. Available: {$item->stock}, Requested: {$quantity}");
-        }
+        $updated = $this->stockService->deductForSale($item, $quantity, $isRental);
 
-        $item->decrement('stock', $quantity);
-
-        $remainingStock = $item->stock - $quantity;
         \App\Models\AuditLog::log(
             'inventory.decremented',
-            "Inventory decremented: {$item->name} ({$quantity} {$item->unit}). Remaining: {$remainingStock}",
-            $item
+            "Inventory decremented: {$item->name} ({$quantity} {$item->unit}). Remaining total: {$updated->stock}",
+            $updated
         );
 
-        return $item->refresh();
+        return $updated;
     }
 
     /**
@@ -459,6 +450,18 @@ class PosService
                 throw new \Exception('Cannot cancel a paid order. Process a refund instead.');
             }
 
+            if ($order->status !== 'cancelled') {
+                $isRental = ($order->order_type ?? '') === 'rental';
+                foreach ($order->items as $item) {
+                    if ($item->inventory_id) {
+                        $inventory = Inventory::find($item->inventory_id);
+                        if ($inventory) {
+                            $this->stockService->restoreFromSale($inventory, (int) $item->quantity, $isRental);
+                        }
+                    }
+                }
+            }
+
             $order->update([
                 'status' => 'cancelled',
             ]);
@@ -506,11 +509,12 @@ class PosService
                 'subtotal' => $subtotal,
             ]);
 
-            // Decrement inventory
+            // Decrement inventory & Etalase stock
             if (isset($itemData['inventory_id'])) {
                 $inventory = Inventory::find($itemData['inventory_id']);
                 if ($inventory) {
-                    $this->updateInventory($inventory, $quantity);
+                    $isRental = ($order->order_type ?? '') === 'rental';
+                    $this->updateInventory($inventory, (int) $quantity, $isRental);
                 }
             }
 

@@ -1226,8 +1226,12 @@ class BookingController extends Controller
 
                 $isRentalItem = strtoupper($item->inventoryCategory?->name ?? "") === "SEWA";
 
-                if (!$isRentalItem && $item->stock < $validated["quantity"]) {
-                    throw new \Exception("Stok {$item->name} tidak cukup. Sisa stok: {$item->stock}.");
+                if (!$isRentalItem) {
+                    app(\App\Services\InventoryStockService::class)->deductForSale(
+                        $item,
+                        (int) $validated["quantity"],
+                        false
+                    );
                 }
 
                 $addPosItem = function () use ($booking, $item, $validated) {
@@ -1307,10 +1311,6 @@ class BookingController extends Controller
                     }
                 } else {
                     $addPosItem();
-                }
-
-                if (!$isRentalItem) {
-                    $item->decrement("stock", $validated["quantity"]);
                 }
 
                 if ($booking->payment_status === "paid") {
@@ -2954,6 +2954,7 @@ class BookingController extends Controller
             $newBreakdown = is_array($booking->pricing_breakdown)
                 ? $booking->pricing_breakdown
                 : [];
+            $originalNights = max(1, (int) $booking->check_in->copy()->startOfDay()->diffInDays($currentCheckOut));
 
             if ($booking->stay_type === "monthly") {
                 $monthlyRate = (float) ($room?->price_kos ?? $roomType?->price_kos ?? 0);
@@ -2961,8 +2962,7 @@ class BookingController extends Controller
                     $monthlyRate = (float) $this->pricingService->calculateMonthlyPrice($roomType, $booking->check_in, $booking->check_out, $room);
                 }
                 if ($monthlyRate <= 0) {
-                    $origNights = max(1, (int) $booking->check_in->copy()->startOfDay()->diffInDays($currentCheckOut));
-                    $months = max(1, (int) round($origNights / 30));
+                    $months = max(1, (int) round($originalNights / 30));
                     $monthlyRate = (float) $booking->base_price / $months;
                 }
 
@@ -2981,7 +2981,6 @@ class BookingController extends Controller
                 }
             } else {
                 $extensionInfo = "{$additionalDays} malam";
-                $originalNights = max(1, (int) $booking->check_in->copy()->startOfDay()->diffInDays($currentCheckOut));
                 $nightPrice = $originalNights > 0
                     ? $booking->base_price / $originalNights
                     : $booking->base_price;
@@ -3056,12 +3055,22 @@ class BookingController extends Controller
                 $additionalTax = round(($additionalCost + $additionalBreakfastCost) * $taxRate, 2);
             }
 
-            $periods = [];
-            $periods[] = [
-                "start" => $booking->check_in->toDateString(),
-                "end" => $currentCheckOut->copy()->subDay()->toDateString(),
-                "nights" => $originalNights,
-            ];
+            $existingPeriods = isset($newBreakdown["periods"]) && is_array($newBreakdown["periods"])
+                ? $newBreakdown["periods"]
+                : [];
+            $existingPeriodsNights = (int) collect($existingPeriods)->sum(fn($p) => (int) ($p["nights"] ?? 0));
+
+            if (!empty($existingPeriods) && $existingPeriodsNights === $originalNights) {
+                $periods = $existingPeriods;
+            } else {
+                $periods = [
+                    [
+                        "start" => $booking->check_in->toDateString(),
+                        "end" => $currentCheckOut->copy()->subDay()->toDateString(),
+                        "nights" => $originalNights,
+                    ],
+                ];
+            }
             $periods[] = [
                 "start" => $currentCheckOut->toDateString(),
                 "end" => $newCheckOut->copy()->subDay()->toDateString(),

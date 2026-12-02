@@ -89,13 +89,15 @@ class InventoryController extends Controller
                         'notes' => 'Initial stock',
                     ]);
 
-                    $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', active_hotel_id())->first();
+                    $stockService = app(\App\Services\InventoryStockService::class);
+                    $defaultWarehouse = $stockService->getDisplayWarehouse((int) active_hotel_id());
                     if ($defaultWarehouse) {
                         \App\Models\InventoryWarehouseStock::create([
                             'inventory_id' => $inventory->id,
                             'warehouse_id' => $defaultWarehouse->id,
                             'stock' => $validated['stock'],
                         ]);
+                        $stockService->syncInventoryTotalStock($inventory);
                     }
                 }
 
@@ -113,6 +115,10 @@ class InventoryController extends Controller
     public function show(Inventory $inventory)
     {
         $inventory->load(['warehouseStocks.warehouse']);
+        $stockService = app(\App\Services\InventoryStockService::class);
+        if ($inventory->warehouseStocks->isNotEmpty()) {
+            $stockService->syncInventoryTotalStock($inventory);
+        }
         $warehouses = \App\Models\Warehouse::where('hotel_id', active_hotel_id() ?: ($inventory->hotel_id ?? 1))->get();
         $mutations = InventoryMutation::where('inventory_id', $inventory->id)
             ->with('user')
@@ -168,24 +174,33 @@ class InventoryController extends Controller
             $inventory->update($validated);
 
             if ($newStock != $oldStock) {
-                $diff = $newStock - $oldStock;
-                InventoryMutation::create([
-                    'hotel_id' => $inventory->hotel_id,
-                    'inventory_id' => $inventory->id,
-                    'user_id' => Auth::id(),
-                    'type' => $diff > 0 ? 'in' : 'out',
-                    'quantity' => abs($diff),
-                    'notes' => 'Stock adjustment via edit',
-                ]);
-
-                $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', $inventory->hotel_id)->first();
+                $stockService = app(\App\Services\InventoryStockService::class);
+                $defaultWarehouse = $stockService->getDisplayWarehouse((int) $inventory->hotel_id);
                 if ($defaultWarehouse) {
+                    $otherStock = (int) \App\Models\InventoryWarehouseStock::where('inventory_id', $inventory->id)
+                        ->where('warehouse_id', '!=', $defaultWarehouse->id)
+                        ->sum('stock');
+                    $targetDisplayStock = max(0, $newStock - $otherStock);
+
                     $stockObj = \App\Models\InventoryWarehouseStock::firstOrCreate([
                         'inventory_id' => $inventory->id,
                         'warehouse_id' => $defaultWarehouse->id,
                     ], ['stock' => 0]);
-                    
-                    $stockObj->increment('stock', $diff);
+
+                    $stockObj->update(['stock' => $targetDisplayStock]);
+                    $stockService->syncInventoryTotalStock($inventory);
+                }
+
+                $diff = (int) $inventory->stock - $oldStock;
+                if ($diff !== 0) {
+                    InventoryMutation::create([
+                        'hotel_id' => $inventory->hotel_id,
+                        'inventory_id' => $inventory->id,
+                        'user_id' => Auth::id(),
+                        'type' => $diff > 0 ? 'in' : 'out',
+                        'quantity' => abs($diff),
+                        'notes' => 'Stock adjustment via edit',
+                    ]);
                 }
             }
 
@@ -233,10 +248,12 @@ class InventoryController extends Controller
                         ->first();
 
                     if (!$sourceStock) {
+                        $hasAnyStocks = \App\Models\InventoryWarehouseStock::where('inventory_id', $inventory->id)->exists();
+                        $seedStock = (!$hasAnyStocks && $fromWh->type === 'display') ? max(0, (int) $inventory->stock) : 0;
                         $sourceStock = \App\Models\InventoryWarehouseStock::create([
                             'inventory_id' => $inventory->id,
                             'warehouse_id' => $fromWh->id,
-                            'stock' => max(0, (int) $inventory->stock),
+                            'stock' => $seedStock,
                         ]);
                     }
 
@@ -252,6 +269,9 @@ class InventoryController extends Controller
                     ], ['stock' => 0]);
 
                     $targetStock->increment('stock', $validated['quantity']);
+
+                    $stockService = app(\App\Services\InventoryStockService::class);
+                    $stockService->syncInventoryTotalStock($inventory);
 
                     $transfer = \App\Models\WarehouseTransfer::create([
                         'from_warehouse_id' => $fromWh->id,
@@ -282,56 +302,21 @@ class InventoryController extends Controller
                     return $this->ajaxOrRedirect('Mutasi stok berhasil disimpan.', route('inventory.show', $inventory), $mutation);
                 }
 
-                $oldStock = $inventory->stock;
-
-                if ($validated['type'] === 'in') {
-                    $inventory->stock += $validated['quantity'];
-                } elseif ($validated['type'] === 'out') {
-                    if ($inventory->stock < $validated['quantity']) {
-                        $errorMessage = 'Insufficient stock.';
-                        if ($this->isAjaxRequest()) {
-                            return $this->ajaxError($errorMessage);
-                        }
-                        return back()->with('error', $errorMessage);
-                    }
-                    $inventory->stock -= $validated['quantity'];
-                } else {
-                    $inventory->stock = $validated['quantity'];
-                }
-
-                $inventory->save();
-
-                $targetWarehouseId = $validated['warehouse_id'] ?? null;
-                if (!$targetWarehouseId) {
-                    $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', active_hotel_id() ?: ($inventory->hotel_id ?? 1))->first();
-                    $targetWarehouseId = $defaultWarehouse?->id;
-                }
-
-                $targetWhName = '';
-                if ($targetWarehouseId) {
-                    $stockObj = \App\Models\InventoryWarehouseStock::firstOrCreate([
-                        'inventory_id' => $inventory->id,
-                        'warehouse_id' => $targetWarehouseId,
-                    ], ['stock' => 0]);
-                    
-                    if ($validated['type'] === 'in') {
-                        $stockObj->increment('stock', $validated['quantity']);
-                    } elseif ($validated['type'] === 'out') {
-                        $stockObj->decrement('stock', min($stockObj->stock, $validated['quantity']));
-                    } else {
-                        $diff = $inventory->stock - $oldStock;
-                        $stockObj->increment('stock', $diff);
-                    }
-                    $targetWhName = " (" . ($stockObj->warehouse->name ?? 'Gudang') . ")";
-                }
+                $stockService = app(\App\Services\InventoryStockService::class);
+                $result = $stockService->adjustWarehouseStock(
+                    $inventory,
+                    isset($validated['warehouse_id']) ? (int) $validated['warehouse_id'] : null,
+                    $validated['type'],
+                    (int) $validated['quantity']
+                );
 
                 $mutation = InventoryMutation::create([
                     'hotel_id' => active_hotel_id() ?: ($inventory->hotel_id ?? 1),
                     'inventory_id' => $inventory->id,
                     'user_id' => Auth::id() ?? auth()->id(),
                     'type' => $validated['type'],
-                    'quantity' => $validated['type'] === 'adjustment' ? $validated['quantity'] : abs($inventory->stock - $oldStock),
-                    'notes' => ($validated['notes'] ?? '') . $targetWhName,
+                    'quantity' => $result['changed_qty'],
+                    'notes' => ($validated['notes'] ?? '') . $result['warehouse_name'],
                 ]);
 
                 return $this->ajaxOrRedirect('Mutation recorded successfully.', route('inventory.show', $inventory), $mutation);

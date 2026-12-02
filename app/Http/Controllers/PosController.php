@@ -128,9 +128,17 @@ class PosController extends Controller
      */
     public function create(Request $request)
     {
-        $inventoryItems = Inventory::where('is_active', true)
+        $stockService = app(\App\Services\InventoryStockService::class);
+        $inventoryItems = Inventory::with(['inventoryCategory', 'warehouseStocks.warehouse'])
+            ->where('is_active', true)
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->each(function ($item) use ($stockService) {
+                $breakdown = $stockService->getStockBreakdown($item);
+                $item->sellable_stock = $breakdown['sellable'];
+                $item->gudang_stock = $breakdown['gudang'];
+                $item->has_warehouses = $breakdown['has_warehouses'];
+            });
 
         $guests = Guest::orderBy('name')->get();
         $occupiedBookings = Booking::with(['room.roomType', 'guest'])
@@ -245,10 +253,18 @@ class PosController extends Controller
             ->where('is_active', true)
             ->get();
             
-        $inventoryItems = \App\Models\Inventory::where('hotel_id', active_hotel_id())
+        $stockService = app(\App\Services\InventoryStockService::class);
+        $inventoryItems = \App\Models\Inventory::with(['inventoryCategory', 'warehouseStocks.warehouse'])
+            ->where('hotel_id', active_hotel_id())
             ->where('is_active', true)
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->each(function ($item) use ($stockService) {
+                $breakdown = $stockService->getStockBreakdown($item);
+                $item->sellable_stock = $breakdown['sellable'];
+                $item->gudang_stock = $breakdown['gudang'];
+                $item->has_warehouses = $breakdown['has_warehouses'];
+            });
 
         return view('pos.show', compact('order', 'bankAccounts', 'inventoryItems'));
     }
@@ -395,8 +411,23 @@ class PosController extends Controller
                 return redirect()->back()->with('error', 'Cannot delete a paid order.');
             }
 
-            $order->items()->delete();
-            $order->delete();
+            \Illuminate\Support\Facades\DB::transaction(function () use ($order) {
+                if ($order->status !== 'cancelled') {
+                    $stockService = app(\App\Services\InventoryStockService::class);
+                    $isRental = ($order->order_type ?? '') === 'rental';
+                    foreach ($order->items as $item) {
+                        if ($item->inventory_id) {
+                            $inventory = Inventory::find($item->inventory_id);
+                            if ($inventory) {
+                                $stockService->restoreFromSale($inventory, (int) $item->quantity, $isRental);
+                            }
+                        }
+                    }
+                }
+
+                $order->items()->delete();
+                $order->delete();
+            });
 
             return redirect()->route('pos.index')->with('success', 'Order deleted.');
         } catch (\Exception $e) {
