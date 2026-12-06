@@ -231,7 +231,9 @@ class BookingAuditService
         $breakfastTotal = is_array($booking->pricing_breakdown)
             ? (float) ($booking->pricing_breakdown['breakfast_total'] ?? 0)
             : 0;
+        $depositAmount = (float) ($booking->deposit_amount ?? 0);
         $expectedTotal = max(0, (float) $booking->base_price - (float) $booking->discount_amount)
+            + $depositAmount
             + $breakfastTotal;
 
         if (abs($expectedTotal - (float) $booking->total_price) > 1) {
@@ -317,7 +319,7 @@ class BookingAuditService
             'expected' => [
                 'base_price' => $expectedBasePrice,
                 'discount_amount' => $expectedDiscount,
-                'total_price' => max(0, $expectedBasePrice - $expectedDiscount) + $breakfastTotal,
+                'total_price' => max(0, $expectedBasePrice - $expectedDiscount) + $depositAmount + $breakfastTotal,
             ],
             'actual' => [
                 'base_price' => (float) $booking->base_price,

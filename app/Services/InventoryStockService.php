@@ -113,6 +113,36 @@ class InventoryStockService
     }
 
     /**
+     * Safely auto-sync an inventory item's stock column on display (index/show)
+     * using eager-loaded warehouseStocks, excluding rental items and zero-wipeout cases.
+     */
+    public function syncIfSafeForDisplay(Inventory $inventory): int
+    {
+        if (!$inventory->relationLoaded('warehouseStocks') || $inventory->warehouseStocks->isEmpty()) {
+            return max(0, (int) $inventory->stock);
+        }
+
+        $catName = strtoupper((string) ($inventory->inventoryCategory?->name ?? ''));
+        if (str_contains($catName, 'SEWA') || str_contains($catName, 'RENTAL')) {
+            return max(0, (int) $inventory->stock);
+        }
+
+        $warehouseSum = max(0, (int) $inventory->warehouseStocks->sum('stock'));
+        $currentStock = (int) $inventory->stock;
+
+        if ($warehouseSum === 0 && $currentStock > 0) {
+            return $currentStock;
+        }
+
+        if ($currentStock !== $warehouseSum) {
+            $inventory->stock = $warehouseSum;
+            $inventory->save();
+        }
+
+        return $warehouseSum;
+    }
+
+    /**
      * Deduct stock for a POS or Booking Extra Charge sale.
      * Regular POS sales strictly validate and deduct from the Etalase (display) warehouse.
      *

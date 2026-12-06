@@ -27,6 +27,10 @@ class InventoryController extends Controller
         }
 
         $inventories = $query->latest()->paginate(15);
+        $stockService = app(\App\Services\InventoryStockService::class);
+        foreach ($inventories as $invItem) {
+            $stockService->syncIfSafeForDisplay($invItem);
+        }
         $categories = InventoryCategory::where('is_active', true)->orderBy('name')->get();
         $warehouses = \App\Models\Warehouse::where('hotel_id', active_hotel_id())->get();
 
@@ -114,11 +118,9 @@ class InventoryController extends Controller
 
     public function show(Inventory $inventory)
     {
-        $inventory->load(['warehouseStocks.warehouse']);
+        $inventory->load(['inventoryCategory', 'warehouseStocks.warehouse']);
         $stockService = app(\App\Services\InventoryStockService::class);
-        if ($inventory->warehouseStocks->isNotEmpty()) {
-            $stockService->syncInventoryTotalStock($inventory);
-        }
+        $stockService->syncIfSafeForDisplay($inventory);
         $warehouses = \App\Models\Warehouse::where('hotel_id', active_hotel_id() ?: ($inventory->hotel_id ?? 1))->get();
         $mutations = InventoryMutation::where('inventory_id', $inventory->id)
             ->with('user')

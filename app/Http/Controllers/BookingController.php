@@ -812,8 +812,11 @@ class BookingController extends Controller
                 if ($tierApplied) $bd['tier_applied'] = $tierApplied;
                 if ($breakfastTotal) $bd['breakfast_total'] = $breakfastTotal;
 
+                $breakfastTotal = (float) ($bd['breakfast_total'] ?? 0);
                 $newBasePrice = collect($bd)->filter(fn($d) => is_array($d) && isset($d['price']))->sum('price');
-                $newTotalPrice = max(0, $newBasePrice - (float)$booking->discount_amount);
+                $newTotalPrice = max(0, $newBasePrice - (float)$booking->discount_amount)
+                    + (float) ($booking->deposit_amount ?? 0)
+                    + $breakfastTotal;
                 $booking->update([
                     'base_price' => $newBasePrice,
                     'total_price' => $newTotalPrice,
@@ -855,6 +858,9 @@ class BookingController extends Controller
                 $booking->update(['pricing_breakdown' => $bd]);
             }
         }
+
+        // Auto-heal active standard bookings whose total_price excluded deposit_amount (no migration needed)
+        $this->reconcileMissingDepositInTotalPrice($booking);
 
         $bankAccounts = \App\Models\BankAccount::where(
             "hotel_id",
@@ -904,14 +910,17 @@ class BookingController extends Controller
         $depositOutstanding = $totalDeposit - $totalRefunded;
 
         // total_price already includes deposit_amount (invariant maintained by
-        // createBooking, update, checkIn, editDeposit, deleteDeposit) -- adding
-        // $totalDeposit here again double-counted the deposit in Grand Total
-        // and made staff over-collect from the guest.
+        // createBooking, update, checkIn, editDeposit, deleteDeposit) -- only add
+        // extra deposit charges beyond DEPOSIT-{id} to match BookingPriceService::grandTotal().
+        $extraDepositCharges = $depositCharges
+            ->filter(fn ($tx) => $tx->reference_id !== ("DEPOSIT-" . $booking->id))
+            ->sum("amount");
+
         $grandTotal =
             $booking->total_price +
             $manualExtraTotal +
             $posTotal +
-            $totalDeposit;
+            $extraDepositCharges;
         $totalPayments = \App\Models\Transaction::where('booking_id', $booking->id)
             ->where("type", "payment")
             ->where("status", "success")
@@ -1105,9 +1114,11 @@ class BookingController extends Controller
                     2,
                 );
 
+                $depositAmount = (float) ($depositAmount ?? 0);
                 $totalPrice =
                     $priceData["total_price"] +
-                    $breakfastTotal;
+                    $breakfastTotal +
+                    $depositAmount;
 
                 $booking->update([
                     "guest_id" => $validated["guest_id"],
@@ -1141,12 +1152,14 @@ class BookingController extends Controller
                     ->where("reference_id", "BOOK-" . $booking->id)
                     ->update([
                         "guest_id" => $validated["guest_id"],
-                        "amount" => $totalPrice,
+                        "amount" => max(0, $totalPrice - $depositAmount),
                         "description" =>
                             "Booking charge for room " .
                             $newRoom->room_number .
-                            " (including deposit)",
+                            ($depositAmount > 0 ? " (including deposit)" : ""),
                     ]);
+
+                $this->syncDepositTransaction($booking, $depositAmount);
 
                 if (
                     $oldRoom &&
@@ -2216,6 +2229,7 @@ class BookingController extends Controller
                     "total_price" =>
                         $booking->total_price - $oldDeposit + $newDeposit,
                 ]);
+                $this->syncDepositTransaction($booking, (float) $newDeposit);
             });
 
             return $this->ajaxOrRedirect(
@@ -2248,6 +2262,7 @@ class BookingController extends Controller
                     "deposit_amount" => 0,
                     "total_price" => $booking->total_price - $deposit,
                 ]);
+                $this->syncDepositTransaction($booking, 0);
             });
 
             return $this->ajaxOrRedirect(
@@ -2260,6 +2275,103 @@ class BookingController extends Controller
             }
             return back()->with("error", $e->getMessage());
         }
+    }
+
+    /**
+     * Keep DEPOSIT-{id} charge transaction in sync with booking.deposit_amount.
+     */
+    protected function syncDepositTransaction(Booking $booking, float $depositAmount): void
+    {
+        $ref = "DEPOSIT-" . $booking->id;
+        $existing = Transaction::where("booking_id", $booking->id)
+            ->where("reference_id", $ref)
+            ->first();
+
+        if ($depositAmount > 0) {
+            if ($existing) {
+                $existing->update([
+                    "guest_id" => $booking->guest_id,
+                    "amount" => $depositAmount,
+                ]);
+            } else {
+                Transaction::create([
+                    "hotel_id" => $booking->hotel_id ?? active_hotel_id(),
+                    "booking_id" => $booking->id,
+                    "guest_id" => $booking->guest_id,
+                    "user_id" => auth()->id(),
+                    "type" => "charge",
+                    "amount" => $depositAmount,
+                    "payment_method" => null,
+                    "reference_id" => $ref,
+                    "description" => "Security Deposit (Jaminan) - Room " . ($booking->room?->room_number ?? $booking->custom_room_name ?? "N/A"),
+                    "status" => "pending",
+                    "is_deposit" => true,
+                ]);
+            }
+        } elseif ($existing) {
+            $existing->delete();
+        }
+    }
+
+    /**
+     * Auto-heal active standard bookings whose total_price was saved without deposit_amount.
+     * Protected with an exact anti double-count guard so bookings that already include deposit
+     * are never touched.
+     */
+    protected function reconcileMissingDepositInTotalPrice(Booking $booking): void
+    {
+        $deposit = (float) ($booking->deposit_amount ?? 0);
+        if (
+            $booking->is_custom ||
+            $deposit <= 1.0 ||
+            in_array($booking->status, ['cancelled', 'no_show', 'checked_out'])
+        ) {
+            return;
+        }
+
+        $breakdown = is_array($booking->pricing_breakdown) ? $booking->pricing_breakdown : [];
+        $breakfastTotal = (float) ($breakdown['breakfast_total'] ?? 0);
+        $expectedWithoutDeposit = max(0, (float) $booking->base_price - (float) $booking->discount_amount)
+            + (float) ($booking->tax_amount ?? 0)
+            + $breakfastTotal;
+
+        if (abs((float) $booking->total_price - $expectedWithoutDeposit) > 1.0) {
+            return;
+        }
+
+        DB::transaction(function () use ($booking, $deposit) {
+            $oldTotal = (float) $booking->total_price;
+            $newTotal = round($oldTotal + $deposit, 2);
+
+            $booking->update(['total_price' => $newTotal]);
+
+            $grandTotal = BookingPriceService::grandTotal($booking->refresh());
+            $totalPaid = (float) $booking->transactions()
+                ->where('type', 'payment')
+                ->where('status', 'success')
+                ->sum('amount');
+
+            $paymentStatus = $totalPaid >= $grandTotal ? 'paid' : ($totalPaid > 0 ? 'partial' : 'unpaid');
+            if ($booking->payment_status !== $paymentStatus) {
+                $booking->update(['payment_status' => $paymentStatus]);
+            }
+
+            $bookTx = Transaction::where('booking_id', $booking->id)
+                ->where('reference_id', 'BOOK-' . $booking->id)
+                ->first();
+
+            if ($bookTx && abs((float) $bookTx->amount - max(0, $oldTotal - $deposit)) <= 1.0) {
+                $bookTx->update(['amount' => round(max(0, $newTotal - $deposit), 2)]);
+            }
+
+            \Illuminate\Support\Facades\Log::info('[Auto-Heal] Reconciled missing deposit in booking total_price', [
+                'booking_id' => $booking->id,
+                'old_total_price' => $oldTotal,
+                'new_total_price' => $newTotal,
+                'deposit_amount' => $deposit,
+                'payment_status' => $paymentStatus,
+            ]);
+        });
     }
 
     public function invoice(Request $request, Booking $booking)

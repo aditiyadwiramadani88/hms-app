@@ -194,4 +194,59 @@ class InventoryEtalasePosSyncTest extends TestCase
         $this->assertSame(5, (int) InventoryWarehouseStock::where('inventory_id', $inventory->id)->where('warehouse_id', $gudang->id)->value('stock'));
         $this->assertSame(45, (int) $inventory->refresh()->stock);
     }
+
+    public function test_inventory_display_auto_sync_reconciles_stale_items_without_migration_or_wipeout(): void
+    {
+        $fx = $this->setUpFixture();
+        $staleInv = $fx['inventory']; // stock = 2, ETALASE = 65, GUDANG = 20 -> should become 85
+
+        // Legacy item whose warehouse row is 0 while inventories.stock is 10 -> MUST NOT be wiped to 0
+        $legacyZeroWh = Inventory::create([
+            'hotel_id' => $fx['hotel']->id,
+            'name' => 'LEGACY ITEM',
+            'category_id' => $fx['category']->id,
+            'stock' => 10,
+            'min_stock' => 2,
+            'unit' => 'PCS',
+            'price_per_unit' => 5000,
+            'purchase_price' => 3000,
+            'is_active' => true,
+        ]);
+        InventoryWarehouseStock::create([
+            'inventory_id' => $legacyZeroWh->id,
+            'warehouse_id' => $fx['etalase']->id,
+            'stock' => 0,
+        ]);
+
+        // SEWA category item -> MUST NOT be modified by display auto-sync
+        $sewaCat = InventoryCategory::firstOrCreate(
+            ['hotel_id' => $fx['hotel']->id, 'name' => 'SEWA'],
+            ['is_active' => true]
+        );
+        $sewaItem = Inventory::create([
+            'hotel_id' => $fx['hotel']->id,
+            'name' => 'MOTOR RENTAL TEST',
+            'category_id' => $sewaCat->id,
+            'stock' => 1,
+            'min_stock' => 0,
+            'unit' => 'UNIT',
+            'price_per_unit' => 100000,
+            'purchase_price' => 0,
+            'is_active' => true,
+        ]);
+        InventoryWarehouseStock::create([
+            'inventory_id' => $sewaItem->id,
+            'warehouse_id' => $fx['etalase']->id,
+            'stock' => 3,
+        ]);
+
+        $invCtrl = app(\App\Http\Controllers\InventoryController::class);
+        $invCtrl->show($staleInv);
+        $invCtrl->show($legacyZeroWh);
+        $invCtrl->show($sewaItem);
+
+        $this->assertSame(85, (int) $staleInv->refresh()->stock);
+        $this->assertSame(10, (int) $legacyZeroWh->refresh()->stock);
+        $this->assertSame(1, (int) $sewaItem->refresh()->stock);
+    }
 }
