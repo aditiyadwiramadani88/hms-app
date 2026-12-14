@@ -175,16 +175,22 @@
                                         <td class="text-end fw-medium py-1" id="prev_tax_cost">-</td>
                                     </tr>
                                     <tr class="border-top">
-                                        <td class="fw-bold ps-0 py-2 text-success">Total Biaya Tambahan:</td>
-                                        <td class="text-end fw-bold py-2 text-success fs-14" id="prev_total_additional">-</td>
+                                        <td class="fw-bold ps-0 py-2 text-success">
+                                            Biaya Perpanjangan (Periode Ini):
+                                            <div class="fw-normal text-muted fs-11">Tagihan tambahan untuk perpanjangan ini</div>
+                                        </td>
+                                        <td class="text-end fw-bold py-2 text-success fs-14 align-top" id="prev_total_additional">-</td>
                                     </tr>
                                     <tr>
-                                        <td class="text-muted ps-0 py-1">Tagihan Saat Ini:</td>
+                                        <td class="text-muted ps-0 py-1">Tagihan Sebelumnya ({{ $booking->check_in->format('d M Y') }} – {{ $booking->check_out->format('d M Y') }}):</td>
                                         <td class="text-end text-muted py-1" id="prev_current_total">-</td>
                                     </tr>
                                     <tr class="border-top">
-                                        <td class="fw-bold ps-0 py-2 fs-14">Grand Total Baru:</td>
-                                        <td class="text-end fw-bold py-2 fs-15 text-primary" id="prev_grand_total">-</td>
+                                        <td class="fw-bold ps-0 py-2 fs-14">
+                                            Grand Total Akumulasi:
+                                            <div class="fw-normal text-muted fs-11">Total keseluruhan sejak awal check-in s/d check-out baru</div>
+                                        </td>
+                                        <td class="text-end fw-bold py-2 fs-15 text-primary align-top" id="prev_grand_total">-</td>
                                     </tr>
                                 </table>
                             </div>
@@ -215,7 +221,7 @@
                         <li class="mb-2"><i class="ri-check-double-line text-success me-2"></i> Sistem memvalidasi ketersediaan kamar secara otomatis. Jika sudah ada reservasi lain pada rentang tanggal tersebut, perpanjangan tidak dapat diproses.</li>
                         <li class="mb-2"><i class="ri-check-double-line text-success me-2"></i> Total tagihan (Grand Total) dan invoice akan langsung diperbarui setelah perpanjangan disimpan.</li>
                         <li class="mb-2"><i class="ri-check-double-line text-success me-2"></i> Untuk harian, tarif malam dihitung berdasarkan tarif kamar booking awal.</li>
-                        <li class="mb-2"><i class="ri-check-double-line text-success me-2"></i> Untuk bulanan (kost), tarif perpanjangan dihitung secara prorata harian (harga kost / 30 hari).</li>
+                        <li class="mb-2"><i class="ri-check-double-line text-success me-2"></i> Untuk bulanan (kost), perpanjangan genap bulanan dihitung sesuai tarif bulanan penuh, sedangkan sisa hari yang tidak genap 1 bulan dihitung secara prorata harian (harga kost / 30 hari).</li>
                         <li class="mb-0"><i class="ri-check-double-line text-success me-2"></i> Perubahan ini akan mencatat periode inap baru secara otomatis di invoice.</li>
                     </ul>
                 </div>
@@ -300,7 +306,7 @@
 
                     inputNewCheckout.classList.remove('is-invalid');
                     const d = res.data;
-                    document.getElementById('prev_additional_days').textContent = d.additional_days + (d.stay_type === 'monthly' ? ' hari' : ' malam');
+                    document.getElementById('prev_additional_days').textContent = d.duration_label || (d.additional_days + (d.stay_type === 'monthly' ? ' hari' : ' malam'));
                     document.getElementById('prev_room_cost').textContent = formatRupiah(d.room_additional_cost);
 
                     if (d.include_breakfast && d.breakfast_additional_cost > 0) {

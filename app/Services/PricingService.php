@@ -88,4 +88,58 @@ class PricingService
 
         return (float) ($roomType->base_price ?? 0);
     }
+
+    /**
+     * Calculate extension cost for monthly (kost) bookings.
+     *
+     * Full calendar months (e.g. 11 Dec -> 11 Jan, even with 28/29/31 days) are billed at the
+     * full monthly rate; only leftover days under a full month are prorated by monthlyRate / 30.
+     *
+     * @return array{additional_days:int, full_months:int, remaining_days:int, daily_rate:float, additional_cost:float, duration_label:string}
+     */
+    public function calculateMonthlyExtension(float $monthlyRate, Carbon $currentCheckOut, Carbon $newCheckOut): array
+    {
+        $start = $currentCheckOut->copy()->startOfDay();
+        $end = $newCheckOut->copy()->startOfDay();
+        $additionalDays = max(0, (int) $start->diffInDays($end, false));
+
+        if ($additionalDays <= 0) {
+            return [
+                'additional_days' => 0,
+                'full_months' => 0,
+                'remaining_days' => 0,
+                'daily_rate' => 0.0,
+                'additional_cost' => 0.0,
+                'duration_label' => '0 hari',
+            ];
+        }
+
+        $fullMonths = 0;
+        while ($start->copy()->addMonthsNoOverflow($fullMonths + 1)->lte($end)) {
+            $fullMonths++;
+        }
+
+        $anchorDate = $start->copy()->addMonthsNoOverflow($fullMonths);
+        $remainingDays = (int) $anchorDate->diffInDays($end);
+
+        $additionalCost = round(($monthlyRate * $fullMonths) + (($monthlyRate / 30) * $remainingDays));
+        $dailyRate = round($additionalCost / $additionalDays, 2);
+
+        if ($fullMonths > 0 && $remainingDays === 0) {
+            $durationLabel = "{$fullMonths} bulan ({$additionalDays} hari)";
+        } elseif ($fullMonths > 0) {
+            $durationLabel = "{$fullMonths} bulan {$remainingDays} hari ({$additionalDays} hari)";
+        } else {
+            $durationLabel = "{$additionalDays} hari (prorata)";
+        }
+
+        return [
+            'additional_days' => $additionalDays,
+            'full_months' => $fullMonths,
+            'remaining_days' => $remainingDays,
+            'daily_rate' => $dailyRate,
+            'additional_cost' => $additionalCost,
+            'duration_label' => $durationLabel,
+        ];
+    }
 }
