@@ -1208,7 +1208,7 @@
                                 @if(auth()->user()->hasRole('Admin')) @php $showUnlimitedDelete = true; @endphp @endif
 
                                 @if($showUnlimitedDelete ?? false)
-                                <form action="{{ route('bookings.destroy', $booking->id) }}" method="POST" data-ajax="true" data-ajax-reload="true" data-ajax-close-modal="true" data-ajax-confirm="Are you sure?" onsubmit="return confirm('Are you sure you want to delete this booking?')">
+                                <form action="{{ route('bookings.destroy', $booking->id) }}" method="POST" data-ajax="true" data-ajax-redirect="{{ route('bookings.index') }}" data-ajax-close-modal="true" data-ajax-confirm="Are you sure?" onsubmit="return confirm('Are you sure you want to delete this booking?')">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" data-submit-protect="true" class="btn btn-link text-danger w-100"><i class="ri-delete-bin-line me-1"></i> Delete Booking</button>
