@@ -2592,19 +2592,35 @@ class BookingController extends Controller
      */
     public function destroy(Booking $booking)
     {
-        $this->authorize("delete transactions");
+        $user = auth()->user();
+        if (
+            !$user ||
+            (!$user->hasRole("Admin") &&
+                !$user->can("bookings.delete.unlimited") &&
+                !$user->can("bookings.delete") &&
+                !$user->can("delete transactions"))
+        ) {
+            abort(403, "Unauthorized action.");
+        }
 
         if (
+            !$user->hasRole("Admin") &&
             in_array($booking->status, ["checked_in", "cancelled", "no_show"])
         ) {
-            return back()->with(
-                "error",
-                "Cannot delete a booking that is " . $booking->status . ".",
-            );
+            $message = "Cannot delete a booking that is " . $booking->status . ".";
+            if ($this->isAjaxRequest()) {
+                return $this->ajaxError($message);
+            }
+            return back()->with("error", $message);
         }
 
         try {
             DB::transaction(function () use ($booking) {
+                // Detach custom invoices to avoid foreign key constraint failure
+                DB::table("custom_invoices")
+                    ->where("booking_id", $booking->id)
+                    ->update(["booking_id" => null]);
+
                 // Delete related transactions
                 $booking->transactions()->delete();
 
@@ -2612,6 +2628,15 @@ class BookingController extends Controller
                 foreach ($booking->posOrders as $order) {
                     $order->items()->delete();
                     $order->delete();
+                }
+
+                // Release room if deleting an active checked-in booking
+                if (
+                    $booking->status === "checked_in" &&
+                    $booking->room &&
+                    in_array($booking->room->status, ["In-House", "occupied"])
+                ) {
+                    $booking->room->update(["status" => "Available"]);
                 }
 
                 $booking->delete();
