@@ -103,6 +103,13 @@
                                         <a href="{{ route('admin.tenants.edit', $tenant) }}" class="btn btn-soft-warning btn-sm">
                                             <i class="ri-edit-line"></i>
                                         </a>
+                                        <form action="{{ route('admin.tenants.destroy', $tenant) }}" method="POST" class="d-inline" data-ajax="true" data-ajax-reload="true" data-ajax-confirm="Hapus tenant {{ $tenant->name }}? Produk & tagihan tenant ini ikut terhapus.">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" data-submit-protect="true" class="btn btn-soft-danger btn-sm" title="Delete">
+                                                <i class="ri-delete-bin-line"></i>
+                                            </button>
+                                        </form>
                                     </td>
                                 </tr>
                                 @empty
