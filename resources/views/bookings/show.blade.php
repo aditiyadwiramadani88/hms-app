@@ -425,6 +425,9 @@
                                 @endif
 
                                 {{-- Deposit Items Section --}}
+                                @php
+                                    $hasSecurityDepositTx = $depositCharges->contains(fn($d) => $d->reference_id === 'DEPOSIT-' . $booking->id);
+                                @endphp
                                 @if($depositCharges->count() > 0)
                                     <tr class="border-top border-top-dashed">
                                         <td colspan="2" class="fw-semibold py-2">Deposit Items (Refundable)</td>
@@ -434,10 +437,27 @@
                                         $isRefunded = $depositRefunds->contains(function($r) use ($deposit) {
                                             return str_contains($r->description, $deposit->description);
                                         });
+                                        $isRoomSecurityDeposit = $deposit->reference_id === 'DEPOSIT-' . $booking->id;
                                     @endphp
                                     <tr class="fs-12">
                                         <td class="ps-3 text-muted">
                                             - {{ $deposit->description }}
+                                            @if($isRoomSecurityDeposit && $booking->status !== 'checked_out' && $booking->status !== 'cancelled' && $booking->status !== 'no_show')
+                                                @can('bookings.payment.edit')
+                                                <button type="button" class="btn btn-link text-warning p-0 m-0 fs-11 ms-1" style="text-decoration: none; line-height: 1;" data-bs-toggle="modal" data-bs-target="#editDepositModal" title="Edit Security Deposit">
+                                                    <i class="ri-edit-line"></i>
+                                                </button>
+                                                @endcan
+                                                @can('bookings.payment.delete')
+                                                <form action="{{ route('bookings.delete-deposit', $booking->id) }}" method="POST" data-ajax="true" data-ajax-reload="true" data-ajax-close-modal="true" data-ajax-confirm="Are you sure?" class="d-inline" onsubmit="return confirm('Hapus deposit jaminan Rp {{ number_format($booking->deposit_amount, 0, ',', '.') }}?')">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" data-submit-protect="true" class="btn btn-link text-danger p-0 m-0 fs-11" style="text-decoration: none; line-height: 1;" title="Hapus Security Deposit">
+                                                        <i class="ri-delete-bin-line"></i>
+                                                    </button>
+                                                </form>
+                                                @endcan
+                                            @endif
                                             @if($isRefunded)
                                                 <span class="badge bg-success-subtle text-success ms-1 fs-10">Sudah Dikembalikan</span>
                                             @else
@@ -488,7 +508,7 @@
                                     @endif
                                 @endif
 
-                                @if(($booking->deposit_amount ?? 0) > 0)
+                                @if(($booking->deposit_amount ?? 0) > 0 && !$hasSecurityDepositTx)
                                 <tr class="border-top border-top-dashed">
                                     <td>
                                         Security Deposit (Jaminan)

@@ -137,6 +137,8 @@ class BookingService
                 $guestType = 'online';
             }
 
+            $depositAmount = (float) ($data['deposit_amount'] ?? 0);
+
             // Create booking
             $booking = Booking::create([
                 'hotel_id' => active_hotel_id(),
@@ -152,14 +154,14 @@ class BookingService
                 'base_price' => $priceData['base_price'],
                 'discount_amount' => $priceData['discount_amount'],
                 'tax_amount' => $priceData['tax_amount'],
-                'total_price' => $priceData['total_price'] + $breakfastTotal,
+                'total_price' => $priceData['total_price'] + $breakfastTotal + $depositAmount,
                 'include_breakfast' => $includeBreakfast,
                 'pricing_breakdown' => $priceData['breakdown'],
                 'stay_type' => $data['stay_type'] ?? 'daily',
-                'deposit_amount' => $data['deposit_amount'] ?? 0,
+                'deposit_amount' => $depositAmount,
                 'tax_exempt' => $data['exclude_tax'] ?? false,
                 'status' => 'confirmed',
-                'payment_status' => ($priceData['total_price'] + ($data['deposit_amount'] ?? 0) + $breakfastTotal) <= 0 ? 'paid' : 'unpaid',
+                'payment_status' => ($priceData['total_price'] + $depositAmount + $breakfastTotal) <= 0 ? 'paid' : 'unpaid',
                 'notes' => $data['notes'] ?? null,
                 'voucher_code' => $voucher?->code,
                 'source' => $bookingSource ? $bookingSource->name : ($data['source'] ?? 'walk_in'),
