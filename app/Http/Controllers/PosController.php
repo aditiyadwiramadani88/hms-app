@@ -27,7 +27,7 @@ class PosController extends Controller
      */
     protected function filteredOrdersQuery(Request $request)
     {
-        $query = PosOrder::with([
+        $query = PosOrder::posOnly()->with([
             'guest:id,name',
             'booking.room:id,room_number',
             'user:id,name',
@@ -129,6 +129,7 @@ class PosController extends Controller
     public function create(Request $request)
     {
         $inventoryItems = Inventory::where('is_active', true)
+            ->excludeRental()
             ->orderBy('name')
             ->get();
 
@@ -247,6 +248,7 @@ class PosController extends Controller
             
         $inventoryItems = \App\Models\Inventory::where('hotel_id', active_hotel_id())
             ->where('is_active', true)
+            ->when($order->order_type === 'rental', fn($q) => $q->rentalOnly(), fn($q) => $q->excludeRental())
             ->orderBy('name')
             ->get();
 

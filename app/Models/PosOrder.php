@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use App\Traits\BelongsToHotel;
 
@@ -68,6 +69,70 @@ class PosOrder extends Model
     public function items()
     {
         return $this->hasMany(PosOrderItem::class);
+    }
+
+    /**
+     * Scope to orders that are rental transactions (explicit order_type or containing rental items).
+     */
+    public function scopeRentalOnly(Builder $query): Builder
+    {
+        return $query->where(function (Builder $q) {
+            $q->where('pos_orders.order_type', 'rental')
+                ->orWhereHas('items', function (Builder $iq) {
+                    static::applyRentalItemConstraint($iq);
+                });
+        });
+    }
+
+    /**
+     * Scope to regular (non-rental) POS orders; keeps historical mixed orders that also have non-rental items.
+     */
+    public function scopePosOnly(Builder $query): Builder
+    {
+        return $query->where('pos_orders.order_type', '!=', 'rental')
+            ->where(function (Builder $q) {
+                $q->whereDoesntHave('items', function (Builder $iq) {
+                    static::applyRentalItemConstraint($iq);
+                })->orWhereHas('items', function (Builder $iq) {
+                    $iq->whereNot(function (Builder $rq) {
+                        static::applyRentalItemConstraint($rq);
+                    });
+                });
+            });
+    }
+
+    /**
+     * Determine whether this order is a rental transaction.
+     */
+    public function isRentalOrder(): bool
+    {
+        if ($this->order_type === 'rental') {
+            return true;
+        }
+
+        $this->loadMissing('items.inventory.inventoryCategory');
+
+        return $this->items->contains(function (PosOrderItem $item) {
+            if ($item->inventory && $item->inventory->isRentalItem()) {
+                return true;
+            }
+            $name = strtoupper($item->item_name ?? '');
+
+            return str_contains($name, 'SEWA') || str_contains($name, 'EXTRABED') || str_contains($name, 'RENTAL');
+        });
+    }
+
+    /**
+     * Apply the shared SQL predicate identifying a rental order item.
+     */
+    private static function applyRentalItemConstraint(Builder $query): void
+    {
+        $query->whereRaw('UPPER(pos_order_items.item_name) LIKE ?', ['%SEWA%'])
+            ->orWhereRaw('UPPER(pos_order_items.item_name) LIKE ?', ['%EXTRABED%'])
+            ->orWhereRaw('UPPER(pos_order_items.item_name) LIKE ?', ['%RENTAL%'])
+            ->orWhereHas('inventory', function (Builder $invQ) {
+                Inventory::applyRentalConstraint($invQ);
+            });
     }
 
     protected static function boot()

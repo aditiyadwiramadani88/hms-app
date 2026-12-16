@@ -870,7 +870,7 @@ class BookingController extends Controller
         )
             ->where("is_active", true)
             ->where("price_per_unit", ">", 0)
-            ->whereHas("inventoryCategory", fn ($q) => $q->where("name", "SEWA"))
+            ->rentalOnly()
             ->orderBy("name")
             ->get();
 
@@ -1224,17 +1224,20 @@ class BookingController extends Controller
                     throw new \Exception("Inventory item not found.");
                 }
 
-                $isRentalItem = strtoupper($item->inventoryCategory?->name ?? "") === "SEWA";
+                $isRentalItem = $item->isRentalItem();
 
                 if (!$isRentalItem && $item->stock < $validated["quantity"]) {
                     throw new \Exception("Stok {$item->name} tidak cukup. Sisa stok: {$item->stock}.");
                 }
 
-                $addPosItem = function () use ($booking, $item, $validated) {
+                $orderType = $isRentalItem ? "rental" : "pos";
+
+                $addPosItem = function () use ($booking, $item, $validated, $isRentalItem, $orderType) {
                     $posOrder = \App\Models\PosOrder::where(
                         "booking_id",
                         $booking->id,
                     )
+                        ->where("order_type", $orderType)
                         ->where("payment_status", "unpaid")
                         ->where("status", "!=", "cancelled")
                         ->first();
@@ -1254,7 +1257,9 @@ class BookingController extends Controller
                             "total_amount" => 0,
                             "payment_status" => "unpaid",
                             "status" => "completed",
-                            "notes" => "Room service charges",
+                            "order_type" => $orderType,
+                            "rental_status" => $isRentalItem ? "rented" : null,
+                            "notes" => $isRentalItem ? "Rental item charges" : "Room service charges",
                         ]);
                     }
 

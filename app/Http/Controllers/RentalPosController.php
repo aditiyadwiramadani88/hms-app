@@ -31,11 +31,7 @@ class RentalPosController extends Controller
         $items = Inventory::where('hotel_id', active_hotel_id())
             ->where('is_active', true)
             ->where('price_per_unit', '>', 0)
-            ->whereHas('inventoryCategory', function ($q) {
-                $q->whereRaw('UPPER(name) = ?', ['SEWA'])
-                  ->orWhereRaw('UPPER(name) LIKE ?', ['%RENTAL%'])
-                  ->orWhereRaw('UPPER(name) LIKE ?', ['%SEWA%']);
-            })
+            ->rentalOnly()
             ->with('inventoryCategory')
             ->orderBy('name')
             ->get();
@@ -58,14 +54,7 @@ class RentalPosController extends Controller
     public function index(Request $request)
     {
         $query = PosOrder::where('hotel_id', active_hotel_id())
-            ->where(function ($q) {
-                $q->where('order_type', 'rental')
-                  ->orWhereHas('items.inventory.inventoryCategory', function ($cq) {
-                      $cq->whereRaw('UPPER(name) = ?', ['SEWA'])
-                         ->orWhereRaw('UPPER(name) LIKE ?', ['%RENTAL%'])
-                         ->orWhereRaw('UPPER(name) LIKE ?', ['%SEWA%']);
-                  });
-            })
+            ->rentalOnly()
             ->with([
                 'guest:id,name',
                 'booking.room:id,room_number',
@@ -114,15 +103,12 @@ class RentalPosController extends Controller
 
         // Calculate summary KPIs
         $baseRentalQuery = PosOrder::where('hotel_id', active_hotel_id())
-            ->where(function ($q) {
-                $q->where('order_type', 'rental')
-                  ->orWhereHas('items.inventory.inventoryCategory', function ($cq) {
-                      $cq->whereRaw('UPPER(name) = ?', ['SEWA']);
-                  });
-            });
+            ->rentalOnly();
 
         $totalOrders = (clone $baseRentalQuery)->count();
-        $activeRentals = (clone $baseRentalQuery)->where('rental_status', 'rented')->count();
+        $activeRentals = (clone $baseRentalQuery)
+            ->where(fn($q) => $q->whereNull('rental_status')->orWhere('rental_status', 'rented'))
+            ->count();
         $returnedRentals = (clone $baseRentalQuery)->where('rental_status', 'returned')->count();
         $totalRevenue = (clone $baseRentalQuery)->where('payment_status', 'paid')->sum('total_amount');
 
@@ -247,7 +233,7 @@ class RentalPosController extends Controller
      */
     public function returnRental(Request $request, PosOrder $order)
     {
-        if ($order->order_type !== 'rental') {
+        if (!$order->isRentalOrder()) {
             return back()->with('error', 'Order ini bukan merupakan transaksi rental.');
         }
 
@@ -262,33 +248,39 @@ class RentalPosController extends Controller
         \Illuminate\Support\Facades\DB::transaction(function () use ($order, $validated) {
             $order->load('items.inventory');
             $primaryWarehouse = \App\Models\Warehouse::where('hotel_id', $order->hotel_id)->orderBy('id')->first();
+            $hadStockDeduction = \App\Models\InventoryMutation::where('reference_type', PosOrder::class)
+                ->where('reference_id', $order->id)
+                ->where('type', 'out')
+                ->exists();
 
             foreach ($order->items as $item) {
                 if ($item->inventory_id) {
-                    // Restore available stock on inventory
-                    \App\Models\Inventory::where('id', $item->inventory_id)->increment('stock', $item->quantity);
+                    if ($hadStockDeduction) {
+                        // Restore available stock on inventory
+                        \App\Models\Inventory::where('id', $item->inventory_id)->increment('stock', $item->quantity);
 
-                    // Restore warehouse stock
-                    if ($primaryWarehouse) {
-                        $whStock = \App\Models\InventoryWarehouseStock::firstOrCreate([
+                        // Restore warehouse stock
+                        if ($primaryWarehouse) {
+                            $whStock = \App\Models\InventoryWarehouseStock::firstOrCreate([
+                                'inventory_id' => $item->inventory_id,
+                                'warehouse_id' => $primaryWarehouse->id,
+                            ], ['stock' => 0]);
+                            $whStock->increment('stock', $item->quantity);
+                        }
+
+                        // Record inventory mutation (IN / Pengembalian)
+                        \App\Models\InventoryMutation::create([
+                            'hotel_id' => $order->hotel_id,
                             'inventory_id' => $item->inventory_id,
-                            'warehouse_id' => $primaryWarehouse->id,
-                        ], ['stock' => 0]);
-                        $whStock->increment('stock', $item->quantity);
+                            'warehouse_id' => $primaryWarehouse ? $primaryWarehouse->id : null,
+                            'type' => 'in',
+                            'quantity' => $item->quantity,
+                            'reference_type' => 'pos_order_return',
+                            'reference_id' => $order->id,
+                            'notes' => 'Pengembalian barang rental order #' . $order->order_number . (!empty($validated['return_notes']) ? ': ' . $validated['return_notes'] : ''),
+                            'user_id' => \Illuminate\Support\Facades\Auth::id(),
+                        ]);
                     }
-
-                    // Record inventory mutation (IN / Pengembalian)
-                    \App\Models\InventoryMutation::create([
-                        'hotel_id' => $order->hotel_id,
-                        'inventory_id' => $item->inventory_id,
-                        'warehouse_id' => $primaryWarehouse ? $primaryWarehouse->id : null,
-                        'type' => 'in',
-                        'quantity' => $item->quantity,
-                        'reference_type' => 'pos_order_return',
-                        'reference_id' => $order->id,
-                        'notes' => 'Pengembalian barang rental order #' . $order->order_number . (!empty($validated['return_notes']) ? ': ' . $validated['return_notes'] : ''),
-                        'user_id' => \Illuminate\Support\Facades\Auth::id(),
-                    ]);
 
                     $item->update([
                         'returned_quantity' => $item->quantity,

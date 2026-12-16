@@ -44,6 +44,55 @@ class Inventory extends Model
         return $query->whereColumn('stock', '<=', 'min_stock');
     }
 
+    /**
+     * Filter only rental / sewa inventory items (by category or item name).
+     */
+    public function scopeRentalOnly(Builder $query): Builder
+    {
+        return $query->where(function (Builder $q) {
+            static::applyRentalConstraint($q);
+        });
+    }
+
+    /**
+     * Exclude rental / sewa inventory items from regular POS inventory lists.
+     */
+    public function scopeExcludeRental(Builder $query): Builder
+    {
+        return $query->whereNot(function (Builder $q) {
+            static::applyRentalConstraint($q);
+        });
+    }
+
+    /**
+     * Apply the shared SQL predicate identifying a rental inventory item.
+     */
+    public static function applyRentalConstraint(Builder $query): void
+    {
+        $query->whereHas('inventoryCategory', function (Builder $cq) {
+            $cq->whereRaw('UPPER(name) = ?', ['SEWA'])
+                ->orWhereRaw('UPPER(name) LIKE ?', ['%RENTAL%'])
+                ->orWhereRaw('UPPER(name) LIKE ?', ['%SEWA%']);
+        })
+        ->orWhereRaw('UPPER(inventories.name) LIKE ?', ['%SEWA%'])
+        ->orWhereRaw('UPPER(inventories.name) LIKE ?', ['%EXTRABED%']);
+    }
+
+    /**
+     * Determine whether this inventory item is a rental/sewa product.
+     */
+    public function isRentalItem(): bool
+    {
+        $categoryName = strtoupper($this->inventoryCategory?->name ?? '');
+        if ($categoryName === 'SEWA' || str_contains($categoryName, 'RENTAL') || str_contains($categoryName, 'SEWA')) {
+            return true;
+        }
+
+        $itemName = strtoupper($this->name ?? '');
+
+        return str_contains($itemName, 'SEWA') || str_contains($itemName, 'EXTRABED');
+    }
+
     public function warehouses()
     {
         return $this->belongsToMany(Warehouse::class, 'inventory_warehouse_stocks')
