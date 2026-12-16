@@ -61,7 +61,7 @@
                             <div class="col-xxl-3 col-sm-4">
                                 <div class="search-box">
                                     <input type="text" class="form-control search" name="search"
-                                           value="{{ request('search') }}" placeholder="Search order number, guest, or room...">
+                                           value="{{ request('search') }}" placeholder="Search order number, guest, room, or product...">
                                     <i class="ri-search-line search-icon"></i>
                                 </div>
                             </div>
@@ -124,6 +124,7 @@
                                         <a href="{{ $sortUrl('order_number') }}" class="text-muted text-decoration-none">Order Number <i class="{{ $sortIcon('order_number') }}"></i></a>
                                     </th>
                                     <th class="text-uppercase">Guest / Room</th>
+                                    <th class="text-uppercase">Products</th>
                                     <th class="text-uppercase">
                                         <a href="{{ $sortUrl('created_at') }}" class="text-muted text-decoration-none">Date <i class="{{ $sortIcon('created_at') }}"></i></a>
                                     </th>
@@ -162,6 +163,17 @@
                                         @else
                                             <span class="text-muted">Walk-in</span>
                                         @endif
+                                    </td>
+                                    <td>
+                                        <div class="d-flex flex-wrap gap-1" style="max-width: 280px; white-space: normal;">
+                                            @forelse($order->items as $item)
+                                                <span class="badge bg-secondary-subtle text-secondary border">
+                                                    {{ $item->item_name }} (x{{ $item->quantity }})
+                                                </span>
+                                            @empty
+                                                <span class="text-muted">-</span>
+                                            @endforelse
+                                        </div>
                                     </td>
                                     <td>{{ $order->created_at ? $order->created_at->format('d M Y, H:i') : 'N/A' }}</td>
                                     <td class="fw-medium">{{ number_format($order->total_amount ?? 0, 2) }}</td>
@@ -216,7 +228,7 @@
                                 </tr>
                                 @empty
                                 <tr>
-                                    <td colspan="8" class="text-center text-muted py-4">
+                                    <td colspan="9" class="text-center text-muted py-4">
                                         <i class="ri-shopping-cart-line fs-1 d-block mb-2"></i>
                                         No POS orders found. <a href="{{ route('pos.create') }}" class="text-primary">Create a new order</a> to get started.
                                     </td>

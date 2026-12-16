@@ -61,7 +61,8 @@ class PosController extends Controller
                     ->orWhereHas('guest', fn($g) => $g->where('name', 'like', "%{$search}%"))
                     ->orWhereHas('room', fn($r) => $r->where('room_number', 'like', "%{$search}%"))
                     ->orWhereHas('booking.guest', fn($g) => $g->where('name', 'like', "%{$search}%"))
-                    ->orWhereHas('booking.room', fn($r) => $r->where('room_number', 'like', "%{$search}%"));
+                    ->orWhereHas('booking.room', fn($r) => $r->where('room_number', 'like', "%{$search}%"))
+                    ->orWhereHas('items', fn($i) => $i->where('item_name', 'like', "%{$search}%"));
             });
         }
 

@@ -29,6 +29,7 @@
                 <th>Order #</th>
                 <th>Tanggal</th>
                 <th>Guest / Room</th>
+                <th>Produk</th>
                 <th>Kasir</th>
                 <th>Metode Bayar</th>
                 <th>Status Bayar</th>
@@ -42,18 +43,19 @@
                 <td>{{ $order->order_number }}</td>
                 <td class="text-center">{{ $order->created_at->format('d/m/Y H:i') }}</td>
                 <td>{{ $order->guest->name ?? $order->booking->room->room_number ?? '-' }}</td>
+                <td>{{ $order->items->map(fn($it) => $it->item_name . ' (x' . $it->quantity . ')')->join(', ') ?: '-' }}</td>
                 <td>{{ $order->user->name ?? '-' }}</td>
                 <td class="text-center">{{ ucfirst(str_replace('_', ' ', $order->payment_method ?? '-')) }}</td>
                 <td class="text-center">{{ ucfirst($order->payment_status) }}</td>
                 <td class="text-right">Rp {{ number_format($order->total_amount, 0, ',', '.') }}</td>
             </tr>
             @empty
-            <tr><td colspan="8" class="text-center">Tidak ada order pada periode ini.</td></tr>
+            <tr><td colspan="9" class="text-center">Tidak ada order pada periode ini.</td></tr>
             @endforelse
         </tbody>
         <tfoot>
             <tr>
-                <td colspan="7" class="text-right">Total ({{ $orders->count() }} order)</td>
+                <td colspan="8" class="text-right">Total ({{ $orders->count() }} order)</td>
                 <td class="text-right">Rp {{ number_format($orders->sum('total_amount'), 0, ',', '.') }}</td>
             </tr>
         </tfoot>
