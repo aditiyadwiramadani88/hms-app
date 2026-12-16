@@ -851,7 +851,7 @@
                             <i class="ri-notification-3-line align-middle me-1"></i> Booking Confirmation
                         </button>
 
-                        <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#notifyPaymentModal" {{ $booking->transactions->where('type', 'payment')->count() == 0 ? 'disabled' : '' }}>
+                        <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#notifyPaymentModal" {{ $booking->transactions->where('type', 'payment')->filter(fn($t) => !$t->is_deposit)->count() == 0 ? 'disabled' : '' }}>
                             <i class="ri-money-dollar-box-line align-middle me-1"></i> Payment Receipt
                         </button>
 
@@ -1665,7 +1665,7 @@
                         <div class="mb-3">
                             <label class="form-label">Pilih Transaksi Pembayaran:</label>
                             <select class="form-select" name="transaction_id" id="notify_transaction_id" required>
-                                @foreach($booking->transactions->where('type', 'payment')->where('status', 'success') as $tx)
+                                @foreach($booking->transactions->where('type', 'payment')->where('status', 'success')->filter(fn($t) => !$t->is_deposit) as $tx)
                                     <option value="{{ $tx->id }}">Rp {{ number_format($tx->amount, 0, ',', '.') }} - {{ $tx->created_at->format('d M Y, H:i') }}</option>
                                 @endforeach
                             </select>
@@ -1722,7 +1722,7 @@
                     @endif
 
                     @php
-                        $totalRefund = $booking->transactions->where('type', 'refund')->sum('amount');
+                        $totalRefund = $booking->transactions->where('type', 'refund')->filter(fn($t) => !$t->is_deposit)->sum('amount');
                     @endphp
                     @if($totalRefund > 0)
                         <div class="alert alert-warning mb-0">
@@ -1765,7 +1765,7 @@
                         @endif
 
                         @php
-                            $totalPaidSoFar = $booking->transactions->where('type', 'payment')->where('status', 'success')->sum('amount');
+                            $totalPaidSoFar = \App\Services\BookingPriceService::totalPaid($booking);
                         @endphp
                         @if($totalPaidSoFar > 0)
                             <div class="alert alert-info">
@@ -2144,9 +2144,9 @@
                 $booking->load(['guest', 'room.roomType', 'posOrders.items', 'hotel']);
                 $extraCharges = $booking->transactions->where('type', 'charge')->where('status', 'success')->where('reference_id', null)->where('is_deposit', false);
                 $posOrders = $booking->posOrders;
-                $totalChargesWa = $booking->total_price + $extraCharges->sum('amount') + $posOrders->sum('total_amount');
-                $totalPaidWa = $booking->transactions->where('type', 'payment')->where('status', 'success')->sum('amount');
-                $balanceWa = $totalChargesWa - $totalPaidWa;
+                $totalChargesWa = \App\Services\BookingPriceService::grandTotal($booking);
+                $totalPaidWa = \App\Services\BookingPriceService::totalPaid($booking);
+                $balanceWa = \App\Services\BookingPriceService::remainingBalance($booking);
                 $hotelNameWa = $booking->hotel->name ?? 'Our Homestay';
                 $nightsWa = $booking->total_nights;
             @endphp
