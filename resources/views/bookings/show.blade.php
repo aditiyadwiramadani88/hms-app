@@ -109,11 +109,6 @@
                 <div class="card-header d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-md-between gap-3">
                     <h5 class="card-title mb-0"><i class="ri-money-dollar-circle-fill me-2 text-success"></i>Pricing Breakdown</h5>
                     <div class="d-flex flex-wrap gap-2">
-                        @can('bookings.edit')
-                        <button type="button" class="btn btn-soft-warning btn-sm" id="btnAuditPricing" data-booking-id="{{ $booking->id }}">
-                            <i class="ri-search-eye-line align-middle me-1"></i> Audit Pricing
-                        </button>
-                        @endcan
                         @if($booking->status !== 'checked_out' && $booking->status !== 'cancelled' && $booking->status !== 'no_show')
                             @can('bookings.discount')
                             <button type="button" class="btn btn-soft-danger btn-sm" data-bs-toggle="modal" data-bs-target="#applyDiscountModal">
@@ -1471,27 +1466,6 @@
         </div>
     </div>
 
-    <!-- Audit Pricing Modal -->
-    <div class="modal fade" id="auditPricingModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-lg">
-            <div class="modal-content">
-                <div class="modal-header bg-warning-subtle">
-                    <h5 class="modal-title"><i class="ri-search-eye-line me-2"></i>Pricing Audit</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <div id="auditResult"></div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
-                    <button type="button" class="btn btn-warning" id="btnApplyAuditFix" style="display:none">
-                        <i class="ri-check-double-line me-1"></i> Apply Fix
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
     <!-- Add Payment Modal -->
     <div class="modal fade" id="addPaymentModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog">
@@ -2653,100 +2627,5 @@
             var modal = new bootstrap.Modal(document.getElementById('vehiclePhotoModal'));
             modal.show();
         }
-    // Pricing Audit
-    document.getElementById('btnAuditPricing')?.addEventListener('click', function() {
-        const bookingId = this.dataset.bookingId;
-        const resultDiv = document.getElementById('auditResult');
-        const applyBtn = document.getElementById('btnApplyAuditFix');
-        resultDiv.innerHTML = '<div class="text-center py-3"><div class="spinner-border text-warning" role="status"></div><p class="mt-2 text-muted">Scanning pricing...</p></div>';
-        applyBtn.style.display = 'none';
-        new bootstrap.Modal(document.getElementById('auditPricingModal')).show();
-
-        fetch(`/admin/bookings/${bookingId}/audit-pricing`, {
-            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
-        })
-        .then(r => r.json())
-        .then(data => {
-            if (!data.success) {
-                resultDiv.innerHTML = '<div class="alert alert-danger">' + data.message + '</div>';
-                return;
-            }
-            const a = data.data;
-            const rateUnit = a.stay_type === 'monthly' ? '/bulan' : '/malam';
-
-            if (a.anomalies.length === 0) {
-                let html = '<div class="text-center text-success py-3">';
-                html += '<i class="ri-checkbox-circle-fill fs-3 d-block mb-1"></i>';
-                html += '<span class="fw-semibold">No anomaly detected. Pricing is correct.</span></div>';
-                html += '<div class="mt-2 fs-12 text-muted">Room: ' + (a.room_number || 'N/A') + ' | Rate: Rp ' + new Intl.NumberFormat('id-ID').format(a.room_rate) + rateUnit + ' | ' + a.nights + ' malam (' + a.stay_type + ')</div>';
-                resultDiv.innerHTML = html;
-                return;
-            }
-
-            let html = '<div class="alert alert-warning d-flex align-items-center mb-3"><i class="ri-alert-fill me-2 fs-4"></i>';
-            html += '<div><strong>' + a.anomaly_count + ' anomal' + (a.anomaly_count > 1 ? 'ies' : 'y') + ' found</strong>';
-            if (a.has_critical) html += ' <span class="badge bg-danger ms-1">CRITICAL</span>';
-            html += '</div></div>';
-
-            html += '<div class="table-responsive"><table class="table table-sm mb-0">';
-            html += '<thead class="table-light"><tr><th>Issue</th><th>Field</th><th class="text-end">Expected</th><th class="text-end">Actual</th><th class="text-end">Diff</th></tr></thead><tbody>';
-
-            a.anomalies.forEach(function(an) {
-                const diffClass = an.diff > 0 ? 'text-danger' : (an.diff < 0 ? 'text-success' : 'text-muted');
-                const diffSign = an.diff > 0 ? '+' : '';
-                const sev = severityBadge[an.severity] || 'secondary';
-                html += '<tr>';
-                html += '<td><span class="badge bg-' + sev + '-subtle text-' + sev + ' me-1">' + (an.severity || 'medium').toUpperCase() + '</span>';
-                html += '<small class="text-muted">' + (an.code || '').replace(/_/g, ' ') + '</small>';
-                if (an.description) html += '<br><small class="text-muted">' + an.description + '</small>';
-                html += '</td>';
-                html += '<td class="fw-medium">' + an.label + '</td>';
-                html += '<td class="text-end text-nowrap">Rp ' + new Intl.NumberFormat('id-ID').format(an.expected) + '</td>';
-                html += '<td class="text-end text-nowrap">Rp ' + new Intl.NumberFormat('id-ID').format(an.actual) + '</td>';
-                html += '<td class="text-end text-nowrap ' + diffClass + '">' + diffSign + 'Rp ' + new Intl.NumberFormat('id-ID').format(an.diff) + '</td>';
-                html += '</tr>';
-            });
-
-            html += '</tbody></table></div>';
-            html += '<div class="mt-3 fs-12 text-muted"><i class="ri-information-line me-1"></i>Room: ' + (a.room_number || 'N/A') + ' | Rate: Rp ' + new Intl.NumberFormat('id-ID').format(a.room_rate) + rateUnit + ' | ' + a.nights + ' malam (' + a.stay_type + ')</div>';
-            resultDiv.innerHTML = html;
-            applyBtn.style.display = a.has_critical ? 'inline-block' : 'none';
-        })
-        .catch(err => {
-            resultDiv.innerHTML = '<div class="alert alert-danger">Error: ' + err.message + '</div>';
-        });
-    });
-
-    document.getElementById('btnApplyAuditFix')?.addEventListener('click', function() {
-        if (!confirm('Apply pricing fix? This will recalculate base_price, discount, and total_price.')) return;
-        const bookingId = document.getElementById('btnAuditPricing').dataset.bookingId;
-        this.disabled = true;
-        this.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Applying...';
-
-        fetch(`/admin/bookings/${bookingId}/apply-audit-fix`, {
-            method: 'POST',
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                'Content-Type': 'application/json'
-            }
-        })
-        .then(r => r.json())
-        .then(data => {
-            if (data.success) {
-                location.reload();
-            } else {
-                alert(data.message || 'Failed to apply fix');
-                this.disabled = false;
-                this.innerHTML = '<i class="ri-check-double-line me-1"></i> Apply Fix';
-            }
-        })
-        .catch(err => {
-            alert('Error: ' + err.message);
-            this.disabled = false;
-            this.innerHTML = '<i class="ri-check-double-line me-1"></i> Apply Fix';
-        });
-    });
 </script>
 @endsection
