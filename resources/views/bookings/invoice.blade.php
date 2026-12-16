@@ -202,18 +202,12 @@
         <div class="totals">
             @php
                 $depositToShow = ($showRoom && ($depositCharges ?? 0) > 0) ? $depositCharges : 0;
-                $displaySubtotal = isset($subtotalCharges) ? $subtotalCharges : max(0, $totalCharges - $depositToShow);
+                $displaySubtotal = isset($subtotalCharges) ? $subtotalCharges : $totalCharges;
             @endphp
             <div class="totals-row">
                 <span>Subtotal Charges:</span>
                 <span>Rp {{ number_format($displaySubtotal, 0, ',', '.') }}</span>
             </div>
-            @if($depositToShow > 0)
-            <div class="totals-row">
-                <span>Security Deposit (Refundable):</span>
-                <span>Rp {{ number_format($depositToShow, 0, ',', '.') }}</span>
-            </div>
-            @endif
             <div class="totals-row grand-total">
                 <span>Grand Total:</span>
                 <span>Rp {{ number_format($totalCharges, 0, ',', '.') }}</span>
@@ -231,6 +225,12 @@
             <div class="totals-row" style="color: #0ab39c; font-weight: bold;">
                 <span>Status:</span>
                 <span>LUNAS (PAID)</span>
+            </div>
+            @endif
+            @if($depositToShow > 0)
+            <div class="totals-row" style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed #ccc; color: #555; font-size: 11px;">
+                <span>Catatan Uang Jaminan (Refundable, tidak termasuk tagihan):</span>
+                <span>Rp {{ number_format($depositToShow, 0, ',', '.') }}</span>
             </div>
             @endif
         </div>

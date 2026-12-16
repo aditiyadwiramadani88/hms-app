@@ -863,7 +863,7 @@ class BookingController extends Controller
             ->where("is_active", true)
             ->get();
         // Only rental/persewaan items here (don't reduce stock) — regular
-        // stock-tracked inventory is added via POS front office instead.
+        // stock-tracked inventory is added via POS modal or POS front office.
         $inventoryItems = \App\Models\Inventory::where(
             "hotel_id",
             active_hotel_id(),
@@ -874,15 +874,15 @@ class BookingController extends Controller
             ->orderBy("name")
             ->get();
 
-        $manualExtraTotal = \App\Models\Transaction::where('booking_id', $booking->id)
-            ->where("type", "charge")
-            ->where("status", "success")
-            ->where("reference_id", null)
-            ->where("is_deposit", false)
-            ->sum("amount");
-        $posTotal = \App\Models\PosOrder::where('booking_id', $booking->id)
-            ->where("status", "!=", "cancelled")
-            ->sum('total_amount');
+        $posInventoryItems = \App\Models\Inventory::where(
+            "hotel_id",
+            active_hotel_id(),
+        )
+            ->where("is_active", true)
+            ->where("price_per_unit", ">", 0)
+            ->excludeRental()
+            ->orderBy("name")
+            ->get();
 
         $extraCharges = $booking->transactions
             ->where("type", "charge")
@@ -891,17 +891,19 @@ class BookingController extends Controller
             ->where("is_deposit", false);
         $posOrders = $booking->posOrders()->where("status", "!=", "cancelled")->get();
 
-
-        // Deposit items
+        // Deposit items (purely informational guarantee, excluded from Grand Total & reports)
         $depositCharges = $booking->transactions
             ->where("type", "charge")
             ->where("is_deposit", true);
         $depositRefunds = $booking->transactions
             ->where("type", "refund")
             ->where("is_deposit", true);
-        $totalDeposit = $depositCharges->sum("amount");
-        $totalRefunded = $depositRefunds->sum("amount");
-        $depositOutstanding = $totalDeposit - $totalRefunded;
+        $itemDepositTotal = $depositCharges
+            ->filter(fn($d) => $d->reference_id !== 'DEPOSIT-' . $booking->id)
+            ->sum("amount");
+        $totalDeposit = (float) ($booking->deposit_amount ?? 0) + (float) $itemDepositTotal;
+        $totalRefunded = (float) $depositRefunds->sum("amount");
+        $depositOutstanding = max(0, $totalDeposit - $totalRefunded);
 
         $grandTotal = BookingPriceService::grandTotal($booking);
         $remainingBalance = BookingPriceService::remainingBalance($booking);
@@ -912,6 +914,7 @@ class BookingController extends Controller
                 "booking",
                 "bankAccounts",
                 "inventoryItems",
+                "posInventoryItems",
                 "remainingBalance",
                 "extraCharges",
                 "posOrders",
@@ -1093,10 +1096,10 @@ class BookingController extends Controller
                     2,
                 );
 
+                // Deposit is strictly an informational guarantee, never included in total_price
                 $totalPrice =
                     $priceData["total_price"] +
-                    $breakfastTotal +
-                    $depositAmount;
+                    $breakfastTotal;
 
                 $booking->update([
                     "guest_id" => $validated["guest_id"],
@@ -1133,11 +1136,8 @@ class BookingController extends Controller
                         "amount" => $totalPrice,
                         "description" =>
                             "Booking charge for room " .
-                            $newRoom->room_number .
-                            " (including deposit)",
+                            $newRoom->room_number,
                     ]);
-
-                $this->syncSecurityDepositTransaction($booking, $depositAmount, $newRoom->room_number);
 
                 if (
                     $oldRoom &&
@@ -1514,25 +1514,21 @@ class BookingController extends Controller
         }
 
         try {
-            $refundAccount = $this->resolveDepositRefundAccount($booking);
-            DB::transaction(function () use ($booking, $transaction, $refundAccount) {
+            DB::transaction(function () use ($booking, $transaction) {
                 $booking->transactions()->create([
                     "hotel_id" => active_hotel_id(),
                     "guest_id" => $booking->guest_id,
                     "user_id" => auth()->id(),
-                    "bank_account_id" => $refundAccount?->id,
-                    "payment_method" => $refundAccount
-                        ? (str_contains(strtolower($refundAccount->name), "tunai") ? "cash" : "bank_transfer")
-                        : null,
+                    "bank_account_id" => null,
+                    "payment_method" => null,
                     "type" => "refund",
                     "amount" => $transaction->amount,
                     "description" => "Refund: " . $transaction->description,
                     "status" => "success",
                     "is_deposit" => true,
                 ]);
-                if ($refundAccount) {
-                    $refundAccount->decrement("balance", $transaction->amount);
-                    $refundAccount->decrement("available_balance", $transaction->amount);
+                if ($transaction->reference_id === "DEPOSIT-" . $booking->id) {
+                    $booking->update(["deposit_amount" => 0]);
                 }
             });
 
@@ -1554,15 +1550,13 @@ class BookingController extends Controller
     public function refundAllDeposits(Booking $booking)
     {
         try {
-            $refundAccount = $this->resolveDepositRefundAccount($booking);
-            DB::transaction(function () use ($booking, $refundAccount) {
+            DB::transaction(function () use ($booking) {
                 $outstandingDeposits = $booking
                     ->transactions()
                     ->where("type", "charge")
                     ->where("is_deposit", true)
                     ->get();
 
-                $totalRefunded = 0;
                 foreach ($outstandingDeposits as $deposit) {
                     $alreadyRefunded = $booking
                         ->transactions()
@@ -1580,23 +1574,19 @@ class BookingController extends Controller
                             "hotel_id" => active_hotel_id(),
                             "guest_id" => $booking->guest_id,
                             "user_id" => auth()->id(),
-                            "bank_account_id" => $refundAccount?->id,
-                            "payment_method" => $refundAccount
-                                ? (str_contains(strtolower($refundAccount->name), "tunai") ? "cash" : "bank_transfer")
-                                : null,
+                            "bank_account_id" => null,
+                            "payment_method" => null,
                             "type" => "refund",
                             "amount" => $deposit->amount,
                             "description" => "Refund: " . $deposit->description,
                             "status" => "success",
                             "is_deposit" => true,
                         ]);
-                        $totalRefunded += (float) $deposit->amount;
                     }
                 }
 
-                if ($refundAccount && $totalRefunded > 0) {
-                    $refundAccount->decrement("balance", $totalRefunded);
-                    $refundAccount->decrement("available_balance", $totalRefunded);
+                if ((float) ($booking->deposit_amount ?? 0) > 0) {
+                    $booking->update(["deposit_amount" => 0]);
                 }
             });
 
@@ -1706,11 +1696,7 @@ class BookingController extends Controller
 
                 $account->increment("balance", $validated["amount"]);
 
-                $totalPaid = $booking
-                    ->transactions()
-                    ->where("type", "payment")
-                    ->where("status", "success")
-                    ->sum("amount");
+                $totalPaid = BookingPriceService::totalPaid($booking);
                 if ($totalPaid >= $grandTotal) {
                     $booking->update(["payment_status" => "paid"]);
                 } elseif ($totalPaid > 0) {
@@ -1831,11 +1817,7 @@ class BookingController extends Controller
                 // 5. Update booking payment status
                 $grandTotal = BookingPriceService::grandTotal($booking);
 
-                $totalPaid = $booking
-                    ->transactions()
-                    ->where("type", "payment")
-                    ->where("status", "success")
-                    ->sum("amount");
+                $totalPaid = BookingPriceService::totalPaid($booking);
 
                 if ($totalPaid >= $grandTotal) {
                     $booking->update(["payment_status" => "paid"]);
@@ -1925,11 +1907,7 @@ class BookingController extends Controller
                 // 3. Update booking payment status
                 $grandTotal = BookingPriceService::grandTotal($booking);
 
-                $totalPaid = $booking
-                    ->transactions()
-                    ->where("type", "payment")
-                    ->where("status", "success")
-                    ->sum("amount");
+                $totalPaid = BookingPriceService::totalPaid($booking);
 
                 if ($totalPaid >= $grandTotal) {
                     $booking->update(["payment_status" => "paid"]);
@@ -2074,18 +2052,13 @@ class BookingController extends Controller
             $taxAmount = 0;
             $breakfastTotal = (is_array($booking->pricing_breakdown) ? ($booking->pricing_breakdown["breakfast_total"] ?? 0) : 0);
             $newTotal =
-                $booking->base_price -
-                $discountAmount +
+                max(0, $booking->base_price - $discountAmount) +
                 $taxAmount +
-                ($booking->deposit_amount ?? 0) +
                 $breakfastTotal;
 
             $notes = ($booking->notes ?? '') . " (Discount Applied: " . ($validated["reason"] ?? "Applied via details page") . ")";
 
-            $totalPaid = \App\Models\Transaction::where('booking_id', $booking->id)
-                ->where("type", "payment")
-                ->where("status", "success")
-                ->sum("amount");
+            $totalPaid = BookingPriceService::totalPaid($booking);
             $newPaymentStatus = $totalPaid >= $newTotal ? 'paid' : ($totalPaid > 0 ? 'partial' : 'unpaid');
 
             $booking->update([
@@ -2103,8 +2076,7 @@ class BookingController extends Controller
                     "description" =>
                         "Booking charge for room " .
                         ($booking->room->room_number ?? "N/A") .
-                        ($booking->include_breakfast ? " (including breakfast)" : "") .
-                        ($booking->deposit_amount > 0 ? " (including deposit)" : ""),
+                        ($booking->include_breakfast ? " (including breakfast)" : ""),
                 ]);
 
             $msg = "Discount/Voucher applied successfully.";
@@ -2204,15 +2176,12 @@ class BookingController extends Controller
 
         try {
             DB::transaction(function () use ($validated, $booking) {
-                $oldDeposit = (float) ($booking->deposit_amount ?? 0);
                 $newDeposit = (float) $validated["deposit_amount"];
 
+                // Deposit is purely a refundable guarantee — never modifies total_price
                 $booking->update([
                     "deposit_amount" => $newDeposit,
-                    "total_price" =>
-                        $booking->total_price - $oldDeposit + $newDeposit,
                 ]);
-                $this->syncSecurityDepositTransaction($booking, $newDeposit, $booking->room?->room_number ?? 'N/A');
             });
 
             return $this->ajaxOrRedirect(
@@ -2240,12 +2209,10 @@ class BookingController extends Controller
 
         try {
             DB::transaction(function () use ($booking) {
-                $deposit = (float) ($booking->deposit_amount ?? 0);
+                // Deposit is purely a refundable guarantee — never modifies total_price
                 $booking->update([
                     "deposit_amount" => 0,
-                    "total_price" => $booking->total_price - $deposit,
                 ]);
-                $this->syncSecurityDepositTransaction($booking, 0, $booking->room?->room_number ?? 'N/A');
             });
 
             return $this->ajaxOrRedirect(
@@ -2293,10 +2260,11 @@ class BookingController extends Controller
         $posOrders = $showPos ? $booking->posOrders : collect();
 
         // --- CLEAN INVOICE LOGIC ---
-        // 1. Get all payments (Real + Markup)
+        // 1. Get all non-deposit payments (Real + Markup)
         $allPayments = $booking->transactions
             ->where("type", "payment")
             ->where("status", "success")
+            ->filter(fn($t) => !$t->is_deposit)
             ->sortBy("created_at");
 
         // 2. Separate real and markup payments
@@ -2328,33 +2296,16 @@ class BookingController extends Controller
             $fakeP->payment_method = "cash";
             $fakeP->created_at = $booking->created_at;
             $displayPayments->push($fakeP);
-        }        // 4. Calculate display totals based on view filters
-        $extraItemDeposits = $showRoom
-            ? $booking->transactions
-                ->where("type", "charge")
-                ->where("is_deposit", true)
-                ->filter(fn($t) => $t->reference_id !== "DEPOSIT-" . $booking->id)
-                ->sum("amount")
-            : 0;
-        $securityDepositTx = $showRoom
-            ? $booking->transactions
-                ->where("type", "charge")
-                ->where("is_deposit", true)
-                ->where("reference_id", "DEPOSIT-" . $booking->id)
-                ->sum("amount")
-            : 0;
-        $depositCharges = $showRoom
-            ? max((float) ($booking->deposit_amount ?? 0), (float) $securityDepositTx) + (float) $extraItemDeposits
-            : 0;
+        }        // 4. Calculate display totals based on view filters (deposit is informational only, never billed)
+        $depositCharges = $showRoom ? (float) ($booking->deposit_amount ?? 0) : 0;
 
         $baseTotal = $showRoom ? BookingPriceService::effectiveTotalPrice($booking) + $roomMarkupTotal : 0;
         $totalCharges =
             $baseTotal +
             $extraCharges->sum("amount") +
-            $posOrders->sum("total_amount") +
-            $extraItemDeposits;
+            $posOrders->sum("total_amount");
 
-        $subtotalCharges = max(0, $totalCharges - $depositCharges);
+        $subtotalCharges = $totalCharges;
 
         // 5. Cap display payments to match shown charges (prevent showing overpaid)
         $payments = collect();
@@ -2416,10 +2367,7 @@ class BookingController extends Controller
             ->where("is_deposit", false);
         $posOrders = $booking->posOrders;
         $totalCharges = BookingPriceService::grandTotal($booking);
-        $totalPaid = $booking->transactions
-            ->where("type", "payment")
-            ->where("status", "success")
-            ->sum("amount");
+        $totalPaid = BookingPriceService::totalPaid($booking);
         $balance = max(0, $totalCharges - $totalPaid);
 
         $hotelName = $booking->hotel->name ?? "Our Homestay";
@@ -3116,6 +3064,85 @@ class BookingController extends Controller
     }
 
     /**
+     * Create a regular (non-rental) POS order directly from booking detail page.
+     */
+    public function addPosOrder(Request $request, Booking $booking, \App\Services\PosService $posService)
+    {
+        if (in_array($booking->status, ["checked_out", "cancelled", "no_show"])) {
+            $msg = "Cannot add POS order to a " . $booking->status . " booking.";
+            if ($this->isAjaxRequest()) return $this->ajaxError($msg);
+            return back()->with("error", $msg);
+        }
+
+        if ($request->input("bank_account_id") === "charge_to_room") {
+            $request->merge([
+                "bank_account_id" => null,
+                "payment_method" => "charge_to_room",
+            ]);
+        }
+
+        $validated = $request->validate([
+            "items" => "required|array|min:1",
+            "items.*.inventory_id" => "required|exists:inventories,id",
+            "items.*.quantity" => "required|integer|min:1",
+            "bank_account_id" => "nullable|exists:bank_accounts,id",
+            "payment_method" => "nullable|in:cash,credit_card,qris,charge_to_room,bank_transfer",
+            "notes" => "nullable|string|max:500",
+        ]);
+
+        try {
+            $itemsPayload = [];
+            foreach ($validated["items"] as $row) {
+                $inventory = \App\Models\Inventory::findOrFail($row["inventory_id"]);
+                if ($inventory->isRentalItem()) {
+                    throw new \Exception("Produk {$inventory->name} adalah item sewa/rental. Gunakan menu Add Rental Item atau Rental POS.");
+                }
+                if ($inventory->stock < $row["quantity"]) {
+                    throw new \Exception("Stok {$inventory->name} tidak cukup. Sisa stok: {$inventory->stock}.");
+                }
+                $itemsPayload[] = [
+                    "inventory_id" => $inventory->id,
+                    "item_name" => $inventory->name,
+                    "quantity" => (int) $row["quantity"],
+                    "price_per_unit" => (float) $inventory->price_per_unit,
+                ];
+            }
+
+            $paymentMethod = $validated["payment_method"] ?? null;
+            $bankAccountId = $validated["bank_account_id"] ?? null;
+            if (!$bankAccountId && !$paymentMethod) {
+                $paymentMethod = "charge_to_room";
+            }
+
+            $order = $posService->createOrder([
+                "booking_id" => $booking->id,
+                "room_id" => $booking->room_id,
+                "guest_id" => $booking->guest_id,
+                "bank_account_id" => $bankAccountId,
+                "payment_method" => $paymentMethod,
+                "order_type" => "pos",
+                "notes" => $validated["notes"] ?? "POS order from booking #{$booking->id}",
+            ], $itemsPayload);
+
+            if ($paymentMethod === "charge_to_room" && $booking->payment_status === "paid") {
+                $booking->update(["payment_status" => "partial"]);
+            }
+
+            return $this->ajaxOrRedirect(
+                "POS order #{$order->order_number} berhasil ditambahkan.",
+                route("bookings.show", $booking->id),
+                $order,
+                201,
+            );
+        } catch (\Exception $e) {
+            if ($this->isAjaxRequest()) {
+                return $this->ajaxError($e->getMessage());
+            }
+            return back()->with("error", $e->getMessage());
+        }
+    }
+
+    /**
      * Resolve the monthly kost rate for an existing booking extension.
      */
     private function resolveMonthlyExtendRate(Booking $booking, $room, $roomType): float
@@ -3126,40 +3153,5 @@ class BookingController extends Controller
         }
 
         return $monthlyRate;
-    }
-
-    /**
-     * Keep DEPOSIT-{id} transaction aligned with booking.deposit_amount.
-     */
-    private function syncSecurityDepositTransaction(Booking $booking, float $depositAmount, string $roomNumber): void
-    {
-        $existing = Transaction::where("booking_id", $booking->id)
-            ->where("reference_id", "DEPOSIT-" . $booking->id)
-            ->first();
-
-        if ($depositAmount > 0) {
-            if ($existing) {
-                $existing->update([
-                    "guest_id" => $booking->guest_id,
-                    "amount" => $depositAmount,
-                    "description" => "Security Deposit (Jaminan) - Room " . $roomNumber,
-                ]);
-            } else {
-                Transaction::create([
-                    "hotel_id" => $booking->hotel_id ?? active_hotel_id(),
-                    "booking_id" => $booking->id,
-                    "guest_id" => $booking->guest_id,
-                    "user_id" => auth()->id(),
-                    "type" => "charge",
-                    "amount" => $depositAmount,
-                    "reference_id" => "DEPOSIT-" . $booking->id,
-                    "description" => "Security Deposit (Jaminan) - Room " . $roomNumber,
-                    "status" => "pending",
-                    "is_deposit" => true,
-                ]);
-            }
-        } elseif ($existing) {
-            $existing->delete();
-        }
     }
 }

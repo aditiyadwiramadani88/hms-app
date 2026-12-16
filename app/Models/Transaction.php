@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use App\Traits\BelongsToHotel;
 
@@ -68,5 +69,16 @@ class Transaction extends Model
     public function kostApproval()
     {
         return $this->hasOne(KostPaymentApproval::class);
+    }
+
+    /**
+     * Exclude deposit/jaminan transactions (refundable guarantees must never enter reports/payments).
+     */
+    public function scopeNonDeposit(Builder $query): Builder
+    {
+        return $query->where(function (Builder $q) {
+            $q->where('transactions.is_deposit', false)
+                ->orWhereNull('transactions.is_deposit');
+        });
     }
 }

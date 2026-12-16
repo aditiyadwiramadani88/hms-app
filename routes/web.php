@@ -332,6 +332,7 @@ Route::prefix('admin')->group(function () {
     Route::put('/bookings/{booking}/payments/{transaction}', [BookingController::class, 'editPayment'])->name('bookings.edit-payment')->middleware('permission:bookings.payment.edit|bookings.payment.edit.unlimited|edit payments');
     Route::delete('/bookings/{booking}/payments/{transaction}', [BookingController::class, 'deletePayment'])->name('bookings.delete-payment')->middleware('permission:bookings.payment.delete|bookings.payment.delete.unlimited|delete transactions');
     Route::post('/bookings/{booking}/add-item', [BookingController::class, 'addItemCharge'])->name('bookings.add-item')->middleware('permission:bookings.charge|manage reservations');
+    Route::post('/bookings/{booking}/add-pos-order', [BookingController::class, 'addPosOrder'])->name('bookings.add-pos-order')->middleware('permission:bookings.charge|manage pos|manage reservations');
     
     // Vehicle Rentals
     Route::post('/bookings/{booking}/vehicle-rentals', [VehicleRentalController::class, 'store'])->name('bookings.vehicle-rentals.store')->middleware('permission:bookings.charge|manage reservations');

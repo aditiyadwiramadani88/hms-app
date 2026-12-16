@@ -227,13 +227,12 @@ class BookingAuditService
             ];
         }
 
-        // === CHECK 6: Validate total_price formula ===
+        // === CHECK 6: Validate total_price formula (room only, deposit excluded) ===
         $breakfastTotal = is_array($booking->pricing_breakdown)
             ? (float) ($booking->pricing_breakdown['breakfast_total'] ?? 0)
             : 0;
         $expectedTotal = max(0, (float) $booking->base_price - (float) $booking->discount_amount)
             + (float) $booking->tax_amount
-            + (float) ($booking->deposit_amount ?? 0)
             + $breakfastTotal;
 
         if (abs($expectedTotal - (float) $booking->total_price) > 1) {
@@ -248,10 +247,7 @@ class BookingAuditService
         }
 
         // === CHECK 7: Overpayment ===
-        $totalPaid = $booking->transactions
-            ->where('type', 'payment')
-            ->where('status', 'success')
-            ->sum('amount');
+        $totalPaid = BookingPriceService::totalPaid($booking);
         $grandTotal = (float) $booking->total_price + $totalPaid; // simplified
         $actualGrandTotal = BookingPriceService::grandTotal($booking);
         $actualRemaining = BookingPriceService::remainingBalance($booking);
@@ -264,22 +260,6 @@ class BookingAuditService
                 'expected' => $actualGrandTotal,
                 'actual' => $totalPaid,
                 'diff' => $totalPaid - $actualGrandTotal,
-            ];
-        }
-
-        // === CHECK 8: Deposit consistency ===
-        $depositTxTotal = $booking->transactions
-            ->where('type', 'charge')
-            ->where('is_deposit', true)
-            ->sum('amount');
-        if (abs($depositTxTotal - ($booking->deposit_amount ?? 0)) > 1 && ($booking->deposit_amount ?? 0) > 0) {
-            $anomalies[] = [
-                'field' => 'deposit_amount',
-                'code' => self::ANOMALY_DEPOSIT_MISMATCH,
-                'label' => 'Security Deposit',
-                'expected' => $depositTxTotal,
-                'actual' => (float) $booking->deposit_amount,
-                'diff' => (float) $booking->deposit_amount - $depositTxTotal,
             ];
         }
 
@@ -321,7 +301,6 @@ class BookingAuditService
                 'discount_amount' => $expectedDiscount,
                 'total_price' => max(0, $expectedBasePrice - $expectedDiscount)
                     + (float) $booking->tax_amount
-                    + (float) ($booking->deposit_amount ?? 0)
                     + $breakfastTotal,
             ],
             'actual' => [
@@ -499,13 +478,10 @@ class BookingAuditService
             : 0;
 
         $newTotal = max(0, $expected['base_price'] - $expected['discount_amount'])
-            + ($booking->deposit_amount ?? 0)
+            + (float) $booking->tax_amount
             + $breakfastTotal;
 
-        $totalPaid = \App\Models\Transaction::where('booking_id', $booking->id)
-            ->where('type', 'payment')
-            ->where('status', 'success')
-            ->sum('amount');
+        $totalPaid = BookingPriceService::totalPaid($booking);
 
         $newPaymentStatus = $totalPaid >= $newTotal ? 'paid' : ($totalPaid > 0 ? 'partial' : 'unpaid');
 

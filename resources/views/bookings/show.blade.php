@@ -122,8 +122,13 @@
                             <button type="button" class="btn btn-soft-success btn-sm" data-bs-toggle="modal" data-bs-target="#addItemModal">
                                 <i class="ri-add-line align-middle me-1"></i> Add Rental Item
                             </button>
-                                @endif
-                            @endif
+                            @endcan
+                            @canany(['bookings.charge', 'manage pos', 'manage reservations'])
+                            <button type="button" class="btn btn-soft-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addPosModal">
+                                <i class="ri-shopping-cart-2-line align-middle me-1"></i> Add POS
+                            </button>
+                            @endcanany
+                        @endif
                     </div>
                 </div>
                 <div class="card-body">
@@ -424,115 +429,6 @@
                                     @endforeach
                                 @endif
 
-                                {{-- Deposit Items Section --}}
-                                @php
-                                    $hasSecurityDepositTx = $depositCharges->contains(fn($d) => $d->reference_id === 'DEPOSIT-' . $booking->id);
-                                @endphp
-                                @if($depositCharges->count() > 0)
-                                    <tr class="border-top border-top-dashed">
-                                        <td colspan="2" class="fw-semibold py-2">Deposit Items (Refundable)</td>
-                                    </tr>
-                                    @foreach($depositCharges as $deposit)
-                                    @php
-                                        $isRefunded = $depositRefunds->contains(function($r) use ($deposit) {
-                                            return str_contains($r->description, $deposit->description);
-                                        });
-                                        $isRoomSecurityDeposit = $deposit->reference_id === 'DEPOSIT-' . $booking->id;
-                                    @endphp
-                                    <tr class="fs-12">
-                                        <td class="ps-3 text-muted">
-                                            - {{ $deposit->description }}
-                                            @if($isRoomSecurityDeposit && $booking->status !== 'checked_out' && $booking->status !== 'cancelled' && $booking->status !== 'no_show')
-                                                @can('bookings.payment.edit')
-                                                <button type="button" class="btn btn-link text-warning p-0 m-0 fs-11 ms-1" style="text-decoration: none; line-height: 1;" data-bs-toggle="modal" data-bs-target="#editDepositModal" title="Edit Security Deposit">
-                                                    <i class="ri-edit-line"></i>
-                                                </button>
-                                                @endcan
-                                                @can('bookings.payment.delete')
-                                                <form action="{{ route('bookings.delete-deposit', $booking->id) }}" method="POST" data-ajax="true" data-ajax-reload="true" data-ajax-close-modal="true" data-ajax-confirm="Are you sure?" class="d-inline" onsubmit="return confirm('Hapus deposit jaminan Rp {{ number_format($booking->deposit_amount, 0, ',', '.') }}?')">
-                                                    @csrf
-                                                    @method('DELETE')
-                                                    <button type="submit" data-submit-protect="true" class="btn btn-link text-danger p-0 m-0 fs-11" style="text-decoration: none; line-height: 1;" title="Hapus Security Deposit">
-                                                        <i class="ri-delete-bin-line"></i>
-                                                    </button>
-                                                </form>
-                                                @endcan
-                                            @endif
-                                            @if($isRefunded)
-                                                <span class="badge bg-success-subtle text-success ms-1 fs-10">Sudah Dikembalikan</span>
-                                            @else
-                                                @php
-                                                    $hasPayment = $booking->transactions()->where('type', 'payment')->where('status', 'success')->exists();
-                                                @endphp
-                                                @if($hasPayment && $booking->status !== 'cancelled' && $booking->status !== 'no_show')
-                                                <form action="{{ route('bookings.refund-deposit', [$booking->id, $deposit->id]) }}" method="POST" data-ajax="true" data-ajax-reload="true" data-ajax-confirm="Kembalikan deposit ini?" class="d-inline ms-2">
-                                                    @csrf
-                                                    <button type="submit" data-submit-protect="true" class="btn btn-link text-primary p-0 m-0 fs-11" style="text-decoration: none;">
-                                                        <i class="ri-refund-line"></i> Refund
-                                                    </button>
-                                                </form>
-                                                @endif
-                                            @endif
-                                        </td>
-                                        <td class="text-end text-muted">Rp {{ number_format($deposit->amount, 0, ',', '.') }}</td>
-                                    </tr>
-                                    @endforeach
-                                    <tr class="fs-13">
-                                        <td class="ps-3 fw-medium">Total Deposit</td>
-                                        <td class="text-end fw-medium">Rp {{ number_format($totalDeposit, 0, ',', '.') }}</td>
-                                    </tr>
-                                    @if($totalRefunded > 0)
-                                    <tr class="fs-13 text-success">
-                                        <td class="ps-3">Sudah Dikembalikan</td>
-                                        <td class="text-end">- Rp {{ number_format($totalRefunded, 0, ',', '.') }}</td>
-                                    </tr>
-                                    <tr class="fs-13 text-warning">
-                                        <td class="ps-3 fw-medium">Outstanding Deposit</td>
-                                        <td class="text-end fw-medium">Rp {{ number_format($depositOutstanding, 0, ',', '.') }}</td>
-                                    </tr>
-                                    @endif
-                                    @php
-                                        $hasPayment = $booking->transactions()->where('type', 'payment')->where('status', 'success')->exists();
-                                    @endphp
-                                    @if($hasPayment && $booking->status !== 'cancelled' && $booking->status !== 'no_show' && $depositOutstanding > 0)
-                                    <tr>
-                                        <td colspan="2" class="ps-3 py-1">
-                                            <form action="{{ route('bookings.refund-all-deposits', $booking->id) }}" method="POST" data-ajax="true" data-ajax-reload="true" data-ajax-confirm="Kembalikan semua deposit yang outstanding?" class="d-inline">
-                                                @csrf
-                                                <button type="submit" data-submit-protect="true" class="btn btn-sm btn-soft-primary">
-                                                    <i class="ri-refund-2-line me-1"></i> Refund Semua Deposit
-                                                </button>
-                                            </form>
-                                        </td>
-                                    </tr>
-                                    @endif
-                                @endif
-
-                                @if(($booking->deposit_amount ?? 0) > 0 && !$hasSecurityDepositTx)
-                                <tr class="border-top border-top-dashed">
-                                    <td>
-                                        Security Deposit (Jaminan)
-                                        @if($booking->status !== 'checked_out' && $booking->status !== 'cancelled' && $booking->status !== 'no_show')
-                                            @can('bookings.payment.edit')
-                                            <button type="button" class="btn btn-link text-warning p-0 m-0 fs-11 ms-1" style="text-decoration: none; line-height: 1;" data-bs-toggle="modal" data-bs-target="#editDepositModal">
-                                                <i class="ri-edit-line"></i>
-                                            </button>
-                                            @endcan
-                                            @can('bookings.payment.delete')
-                                            <form action="{{ route('bookings.delete-deposit', $booking->id) }}" method="POST" data-ajax="true" data-ajax-reload="true" data-ajax-close-modal="true" data-ajax-confirm="Are you sure?" class="d-inline" onsubmit="return confirm('Hapus deposit jaminan Rp {{ number_format($booking->deposit_amount, 0, ',', '.') }}?')">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" data-submit-protect="true" class="btn btn-link text-danger p-0 m-0 fs-11" style="text-decoration: none; line-height: 1;">
-                                                    <i class="ri-delete-bin-line"></i>
-                                                </button>
-                                            </form>
-                                            @endcan
-                                        @endif
-                                    </td>
-                                    <td class="text-end fw-medium">Rp {{ number_format($booking->deposit_amount, 0, ',', '.') }}</td>
-                                </tr>
-                                @endif
-
                                 @if(($booking->discount_amount ?? 0) > 0)
                                 <tr class="text-success">
                                     <td>Discount @if($booking->voucher_code)({{ $booking->voucher_code }})@endif</td>
@@ -551,16 +447,6 @@
                                     <th scope="row">Grand Total</th>
                                     <th class="text-end">Rp {{ number_format($grandTotal, 0, ',', '.') }}</th>
                                 </tr>
-                                @if(($totalRefunded ?? 0) > 0)
-                                <tr class="text-success fs-13">
-                                    <td>Deposit Sudah Dikembalikan</td>
-                                    <td class="text-end">- Rp {{ number_format($totalRefunded, 0, ',', '.') }}</td>
-                                </tr>
-                                <tr class="fs-13">
-                                    <td class="fw-medium">Total Bersih (setelah refund deposit)</td>
-                                    <td class="text-end fw-medium">Rp {{ number_format($grandTotal - $totalRefunded, 0, ',', '.') }}</td>
-                                </tr>
-                                @endif
                                 <tr class="table-light">
                                     <th scope="row">Remaining Balance</th>
                                     <th class="text-end text-danger fs-16">Rp {{ number_format($remainingBalance, 0, ',', '.') }}</th>
@@ -568,6 +454,65 @@
                             </tbody>
                         </table>
                     </div>
+
+                    {{-- Keterangan Uang Jaminan / Deposit (Hanya Informasi, Tidak Masuk Tagihan / Laporan) --}}
+                    @php
+                        $itemDepositCharges = $depositCharges->filter(fn($d) => $d->reference_id !== 'DEPOSIT-' . $booking->id);
+                    @endphp
+                    @if(($booking->deposit_amount ?? 0) > 0 || $itemDepositCharges->count() > 0)
+                    <div class="alert alert-light border border-dashed mt-3 mb-0 py-2 px-3">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                            <div>
+                                <div class="fw-semibold fs-13 text-dark">
+                                    <i class="ri-shield-check-line text-info me-1"></i>
+                                    Keterangan Uang Jaminan (Deposit):
+                                    @if(($booking->deposit_amount ?? 0) > 0)
+                                        <span class="text-primary">Rp {{ number_format($booking->deposit_amount, 0, ',', '.') }}</span>
+                                    @endif
+                                </div>
+                                <small class="text-muted">Hanya jaminan yang dikembalikan saat check-out (tidak masuk Grand Total, Payment History, maupun laporan).</small>
+                                @if($itemDepositCharges->count() > 0)
+                                    <div class="mt-1 fs-12 text-muted">
+                                        @foreach($itemDepositCharges as $depItem)
+                                            @php
+                                                $depItemRefunded = $depositRefunds->contains(fn($r) => str_contains($r->description, $depItem->description));
+                                            @endphp
+                                            <div>
+                                                - {{ $depItem->description }}: Rp {{ number_format($depItem->amount, 0, ',', '.') }}
+                                                @if($depItemRefunded)
+                                                    <span class="badge bg-success-subtle text-success ms-1 fs-10">Dikembalikan</span>
+                                                @elseif($booking->status !== 'cancelled' && $booking->status !== 'no_show')
+                                                    <form action="{{ route('bookings.refund-deposit', [$booking->id, $depItem->id]) }}" method="POST" data-ajax="true" data-ajax-reload="true" data-ajax-confirm="Tandai jaminan item ini sudah dikembalikan?" class="d-inline ms-1">
+                                                        @csrf
+                                                        <button type="submit" data-submit-protect="true" class="btn btn-link text-primary p-0 m-0 fs-11" style="text-decoration: none;">Tandai Dikembalikan</button>
+                                                    </form>
+                                                @endif
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                @endif
+                            </div>
+                            @if(($booking->deposit_amount ?? 0) > 0 && $booking->status !== 'checked_out' && $booking->status !== 'cancelled' && $booking->status !== 'no_show')
+                            <div class="d-flex align-items-center gap-1">
+                                @can('bookings.payment.edit')
+                                <button type="button" class="btn btn-soft-warning btn-sm py-0 px-2 fs-11" data-bs-toggle="modal" data-bs-target="#editDepositModal">
+                                    <i class="ri-edit-line me-1"></i>Edit
+                                </button>
+                                @endcan
+                                @can('bookings.payment.delete')
+                                <form action="{{ route('bookings.delete-deposit', $booking->id) }}" method="POST" data-ajax="true" data-ajax-reload="true" data-ajax-close-modal="true" data-ajax-confirm="Are you sure?" class="d-inline" onsubmit="return confirm('Hapus catatan uang jaminan Rp {{ number_format($booking->deposit_amount, 0, ',', '.') }}?')">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" data-submit-protect="true" class="btn btn-soft-danger btn-sm py-0 px-2 fs-11">
+                                        <i class="ri-delete-bin-line me-1"></i>Hapus
+                                    </button>
+                                </form>
+                                @endcan
+                            </div>
+                            @endif
+                        </div>
+                    </div>
+                    @endif
                 </div>
                 </div>
                 @endif
@@ -591,7 +536,7 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @forelse($booking->transactions->where('type', 'payment') as $transaction)
+                                @forelse($booking->transactions->where('type', 'payment')->filter(fn($t) => !$t->is_deposit) as $transaction)
                                 <tr>
                                     <td>{{ $transaction->created_at ? $transaction->created_at->format('d M Y, H:i') : 'N/A' }}</td>
                                     <td>
@@ -1010,10 +955,10 @@
                                         }
                                     }
                                     $newDiscount = $booking->discount_amount > 0 ? ($booking->discount_amount / $plannedNights) * $actualNights : 0;
-                                    $previewTotal = $newBasePrice - $newDiscount + $booking->deposit_amount + $extraCharges->sum('amount') + $posOrders->sum('total_amount');
+                                    $previewTotal = max(0, $newBasePrice - $newDiscount) + $extraCharges->sum('amount') + $posOrders->sum('total_amount');
                                 }
 
-                                $totalPaid = $booking->transactions->where('type', 'payment')->where('status', 'success')->sum('amount');
+                                $totalPaid = \App\Services\BookingPriceService::totalPaid($booking);
                                 $refundPreview = round($totalPaid - $previewTotal, 2);
                             @endphp
 
@@ -1069,15 +1014,12 @@
                                     }
 
                                     function toggleRefundNotice() {
-                                        const check = document.getElementById('refundDepositCheck');
                                         const area = document.getElementById('refund_notice_area');
                                         const select = document.getElementById('refund_bank_select');
                                         const amountDisplay = document.getElementById('refund_amount_display');
                                         const manualInput = document.getElementById('manual_refund_amount');
 
-                                        let baseRefund = {{ $refundPreview }};
-                                        let deposit = {{ $booking->deposit_amount ?? 0 }};
-                                        let totalRefund = baseRefund + (check && check.checked ? deposit : 0);
+                                        let totalRefund = {{ $refundPreview }};
 
                                         if (totalRefund > 100) {
                                             area.style.display = 'block';
@@ -1093,19 +1035,11 @@
 
                                     function confirmCheckout() {
                                         const refundInput = document.getElementById('manual_refund_amount');
-                                        const depositOutstanding = {{ $depositOutstanding }};
                                         let msg = 'Apakah Anda yakin ingin melakukan Check Out?';
 
-                                        if (depositOutstanding > 0) {
-                                            msg = 'Deposit sebesar Rp ' + new Intl.NumberFormat('id-ID').format(depositOutstanding) + ' belum dikembalikan.\n\n';
-                                            msg += 'Tamu akan tetap Check Out. Deposit BELUM dikembalikan dan masih bisa di-refund kapan saja lewat panel Deposit Items di halaman ini.\n\n';
-                                            msg += 'Lanjutkan Check Out?';
-                                            return confirm(msg);
-                                        }
-
-                                        if (refundInput && parseFloat(refundInput.value) > 0) {
+                                        if (refundInput && document.getElementById('refund_notice_area')?.style.display !== 'none' && parseFloat(refundInput.value) > 0) {
                                             const amount = new Intl.NumberFormat('id-ID').format(parseFloat(refundInput.value));
-                                            msg += ' Tamu akan menerima refund sebesar Rp ' + amount;
+                                            msg += ' Tamu akan menerima refund selisih kamar sebesar Rp ' + amount;
                                         }
                                         return confirm(msg);
                                     }
@@ -1116,12 +1050,10 @@
                                     });
                                 </script>
 
-                                @if($depositOutstanding > 0)
-                                    <div class="alert alert-warning fs-12 mb-2">
-                                        <i class="ri-secure-payment-line me-1"></i>
-                                        <strong>Deposit Outstanding!</strong><br>
-                                        Ada deposit yang belum dikembalikan: <strong>Rp {{ number_format($depositOutstanding, 0, ',', '.') }}</strong>.
-                                        <br><small>Klik "Check Out" untuk Skip (tidak refund). Atau refund deposit terlebih dahulu.</small>
+                                @if(($booking->deposit_amount ?? 0) > 0)
+                                    <div class="alert alert-info fs-12 mb-2">
+                                        <i class="ri-shield-check-line me-1"></i>
+                                        <strong>Catatan Jaminan:</strong> Tamu memiliki uang jaminan sebesar <strong>Rp {{ number_format($booking->deposit_amount, 0, ',', '.') }}</strong> (tidak termasuk tagihan/laporan). Pastikan dikembalikan ke tamu saat check-out.
                                     </div>
                                 @endif
                                 @if($remainingBalance > 0 && $refundPreview <= 0)
@@ -1336,6 +1268,106 @@
                     <div class="modal-footer">
                         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
                         <button type="submit" data-submit-protect="true" class="btn btn-secondary">Simpan Kendaraan</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add POS Order Modal (Regular POS Products) -->
+    <div class="modal fade" id="addPosModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl">
+            <div class="modal-content">
+                <div class="modal-header bg-primary-subtle">
+                    <h5 class="modal-title"><i class="ri-shopping-cart-2-line me-2"></i>Add POS Order (Produk POS)</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="bookingPosOrderForm" action="{{ route('bookings.add-pos-order', $booking->id) }}" method="POST">
+                    @csrf
+                    <div class="modal-body">
+                        <div class="row g-3">
+                            {{-- Left: Product Picker --}}
+                            <div class="col-lg-7">
+                                <div class="mb-2">
+                                    <input type="text" id="posModalSearch" class="form-control" placeholder="Cari produk POS (snack, minuman, dll)...">
+                                </div>
+                                <div class="border rounded" style="max-height: 360px; overflow-y: auto;">
+                                    <table class="table table-hover table-sm align-middle mb-0">
+                                        <thead class="table-light sticky-top">
+                                            <tr>
+                                                <th class="ps-3">Produk</th>
+                                                <th class="text-end">Harga</th>
+                                                <th class="text-center" style="width: 80px;">Qty</th>
+                                                <th class="text-center" style="width: 75px;">Pilih</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="posModalProductList">
+                                            @forelse($posInventoryItems ?? [] as $pItem)
+                                            <tr class="pos-modal-row" data-name="{{ strtolower($pItem->name) }}">
+                                                <td class="ps-3">
+                                                    <div class="fw-medium">{{ $pItem->name }}</div>
+                                                    <small class="text-muted">Stok: {{ $pItem->stock }}</small>
+                                                </td>
+                                                <td class="text-end fw-semibold">Rp {{ number_format($pItem->price_per_unit, 0, ',', '.') }}</td>
+                                                <td class="text-center">
+                                                    <input type="number" class="form-control form-control-sm text-center pos-pick-qty" value="1" min="1" max="{{ max(1, (int) $pItem->stock) }}" {{ $pItem->stock <= 0 ? 'disabled' : '' }}>
+                                                </td>
+                                                <td class="text-center">
+                                                    <button type="button" class="btn btn-sm btn-soft-primary btn-pos-add-cart"
+                                                        data-id="{{ $pItem->id }}"
+                                                        data-name="{{ $pItem->name }}"
+                                                        data-price="{{ (float) $pItem->price_per_unit }}"
+                                                        data-stock="{{ (int) $pItem->stock }}"
+                                                        {{ $pItem->stock <= 0 ? 'disabled' : '' }}>
+                                                        <i class="ri-add-line"></i>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                            @empty
+                                            <tr>
+                                                <td colspan="4" class="text-center text-muted py-4">Tidak ada produk POS aktif.</td>
+                                            </tr>
+                                            @endforelse
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            {{-- Right: Cart & Payment --}}
+                            <div class="col-lg-5 d-flex flex-column">
+                                <div class="border rounded p-3 bg-light flex-grow-1 d-flex flex-column">
+                                    <h6 class="fw-semibold mb-2"><i class="ri-shopping-basket-2-line me-1"></i>Keranjang Order</h6>
+                                    <div id="posCartContainer" class="flex-grow-1 mb-3" style="max-height: 200px; overflow-y: auto;">
+                                        <p class="text-muted text-center fs-12 my-4" id="posCartEmpty">Belum ada produk dipilih.</p>
+                                        <div id="posCartItems"></div>
+                                    </div>
+                                    <div class="border-top pt-2 mb-3 d-flex justify-content-between align-items-center">
+                                        <span class="fw-semibold">Total POS:</span>
+                                        <span class="fw-bold fs-16 text-primary" id="posCartTotal">Rp 0</span>
+                                    </div>
+                                    <div class="mb-2">
+                                        <label class="form-label fs-12 fw-semibold mb-1">Metode Pembayaran</label>
+                                        <select name="bank_account_id" id="posModalPaymentAccount" class="form-select form-select-sm">
+                                            <option value="charge_to_room" selected>Charge to Room (Masuk Tagihan Kamar)</option>
+                                            @foreach($bankAccounts as $account)
+                                                <option value="{{ $account->id }}">Bayar Langsung — {{ $account->name }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div class="mb-0">
+                                        <label class="form-label fs-12 fw-semibold mb-1">Catatan (Opsional)</label>
+                                        <input type="text" name="notes" class="form-control form-control-sm" placeholder="Contoh: Diantar ke kamar">
+                                    </div>
+                                    <div id="posCartHiddenInputs"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary" id="btnSubmitBookingPos" disabled>
+                            <i class="ri-check-line me-1"></i> Simpan POS Order
+                        </button>
                     </div>
                 </form>
             </div>
@@ -2635,5 +2667,167 @@
             var modal = new bootstrap.Modal(document.getElementById('vehiclePhotoModal'));
             modal.show();
         }
+
+        // Booking Detail POS Order Modal (multi-item cart)
+        (function() {
+            const modalEl = document.getElementById('addPosModal');
+            if (!modalEl) return;
+
+            const searchInput = document.getElementById('posModalSearch');
+            const cartItemsEl = document.getElementById('posCartItems');
+            const cartEmptyEl = document.getElementById('posCartEmpty');
+            const cartTotalEl = document.getElementById('posCartTotal');
+            const hiddenInputsEl = document.getElementById('posCartHiddenInputs');
+            const submitBtn = document.getElementById('btnSubmitBookingPos');
+            const formEl = document.getElementById('bookingPosOrderForm');
+            const cart = new Map();
+
+            function formatRpPos(n) {
+                return 'Rp ' + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+            }
+
+            function renderCart() {
+                cartItemsEl.innerHTML = '';
+                hiddenInputsEl.innerHTML = '';
+                let total = 0;
+                let idx = 0;
+
+                if (cart.size === 0) {
+                    cartEmptyEl.style.display = 'block';
+                    submitBtn.disabled = true;
+                    cartTotalEl.textContent = 'Rp 0';
+                    return;
+                }
+
+                cartEmptyEl.style.display = 'none';
+                submitBtn.disabled = false;
+
+                cart.forEach((item) => {
+                    const sub = item.price * item.qty;
+                    total += sub;
+
+                    const row = document.createElement('div');
+                    row.className = 'd-flex align-items-center justify-content-between bg-white border rounded px-2 py-1 mb-1 fs-12';
+                    row.innerHTML = `
+                        <div class="me-2">
+                            <div class="fw-medium">${item.name}</div>
+                            <small class="text-muted">${formatRpPos(item.price)} x ${item.qty} = <strong>${formatRpPos(sub)}</strong></small>
+                        </div>
+                        <div class="d-flex align-items-center gap-1">
+                            <button type="button" class="btn btn-xs btn-soft-secondary px-1 py-0 pos-dec" data-id="${item.id}">-</button>
+                            <span class="px-1 fw-semibold">${item.qty}</span>
+                            <button type="button" class="btn btn-xs btn-soft-secondary px-1 py-0 pos-inc" data-id="${item.id}">+</button>
+                            <button type="button" class="btn btn-xs btn-soft-danger px-1 py-0 pos-del" data-id="${item.id}"><i class="ri-delete-bin-line"></i></button>
+                        </div>
+                    `;
+                    cartItemsEl.appendChild(row);
+
+                    hiddenInputsEl.insertAdjacentHTML('beforeend', `
+                        <input type="hidden" name="items[${idx}][inventory_id]" value="${item.id}">
+                        <input type="hidden" name="items[${idx}][quantity]" value="${item.qty}">
+                    `);
+                    idx++;
+                });
+
+                cartTotalEl.textContent = formatRpPos(total);
+            }
+
+            if (searchInput) {
+                searchInput.addEventListener('input', function() {
+                    const q = this.value.toLowerCase();
+                    modalEl.querySelectorAll('.pos-modal-row').forEach(tr => {
+                        tr.style.display = tr.dataset.name.includes(q) ? '' : 'none';
+                    });
+                });
+            }
+
+            modalEl.querySelectorAll('.btn-pos-add-cart').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const id = String(this.dataset.id);
+                    const name = this.dataset.name;
+                    const price = parseFloat(this.dataset.price) || 0;
+                    const stock = parseInt(this.dataset.stock, 10) || 0;
+                    const qtyInput = this.closest('tr').querySelector('.pos-pick-qty');
+                    const addQty = Math.max(1, parseInt(qtyInput?.value || '1', 10));
+
+                    const existing = cart.get(id);
+                    const nextQty = (existing ? existing.qty : 0) + addQty;
+                    if (nextQty > stock) {
+                        alert('Stok ' + name + ' tidak cukup (sisa stok: ' + stock + ').');
+                        return;
+                    }
+                    cart.set(id, { id, name, price, stock, qty: nextQty });
+                    if (qtyInput) qtyInput.value = 1;
+                    renderCart();
+                });
+            });
+
+            cartItemsEl.addEventListener('click', function(e) {
+                const dec = e.target.closest('.pos-dec');
+                const inc = e.target.closest('.pos-inc');
+                const del = e.target.closest('.pos-del');
+                if (dec) {
+                    const item = cart.get(dec.dataset.id);
+                    if (item) {
+                        if (item.qty <= 1) cart.delete(item.id);
+                        else item.qty -= 1;
+                        renderCart();
+                    }
+                } else if (inc) {
+                    const item = cart.get(inc.dataset.id);
+                    if (item) {
+                        if (item.qty + 1 > item.stock) {
+                            alert('Stok ' + item.name + ' tidak cukup (sisa stok: ' + item.stock + ').');
+                            return;
+                        }
+                        item.qty += 1;
+                        renderCart();
+                    }
+                } else if (del) {
+                    cart.delete(del.dataset.id);
+                    renderCart();
+                }
+            });
+
+            modalEl.addEventListener('shown.bs.modal', function() {
+                if (searchInput) {
+                    searchInput.value = '';
+                    modalEl.querySelectorAll('.pos-modal-row').forEach(tr => tr.style.display = '');
+                }
+            });
+
+            formEl.addEventListener('submit', function(e) {
+                e.preventDefault();
+                if (cart.size === 0) return;
+
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menyimpan...';
+
+                fetch(formEl.action, {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
+                    },
+                    body: new FormData(formEl)
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        location.reload();
+                    } else {
+                        alert(data.message || 'Gagal menyimpan POS order.');
+                        submitBtn.disabled = false;
+                        submitBtn.innerHTML = '<i class="ri-check-line me-1"></i> Simpan POS Order';
+                    }
+                })
+                .catch(err => {
+                    alert('Terjadi kesalahan: ' + err.message);
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = '<i class="ri-check-line me-1"></i> Simpan POS Order';
+                });
+            });
+        })();
 </script>
 @endsection

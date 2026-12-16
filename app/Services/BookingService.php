@@ -139,7 +139,7 @@ class BookingService
 
             $depositAmount = (float) ($data['deposit_amount'] ?? 0);
 
-            // Create booking
+            // Create booking (deposit is purely a refundable guarantee, never part of total_price)
             $booking = Booking::create([
                 'hotel_id' => active_hotel_id(),
                 'guest_id' => $data['guest_id'],
@@ -154,14 +154,14 @@ class BookingService
                 'base_price' => $priceData['base_price'],
                 'discount_amount' => $priceData['discount_amount'],
                 'tax_amount' => $priceData['tax_amount'],
-                'total_price' => $priceData['total_price'] + $breakfastTotal + $depositAmount,
+                'total_price' => $priceData['total_price'] + $breakfastTotal,
                 'include_breakfast' => $includeBreakfast,
                 'pricing_breakdown' => $priceData['breakdown'],
                 'stay_type' => $data['stay_type'] ?? 'daily',
                 'deposit_amount' => $depositAmount,
                 'tax_exempt' => $data['exclude_tax'] ?? false,
                 'status' => 'confirmed',
-                'payment_status' => ($priceData['total_price'] + $depositAmount + $breakfastTotal) <= 0 ? 'paid' : 'unpaid',
+                'payment_status' => ($priceData['total_price'] + $breakfastTotal) <= 0 ? 'paid' : 'unpaid',
                 'notes' => $data['notes'] ?? null,
                 'voucher_code' => $voucher?->code,
                 'source' => $bookingSource ? $bookingSource->name : ($data['source'] ?? 'walk_in'),
@@ -174,8 +174,8 @@ class BookingService
                 $voucher->increment('usage_count');
             }
 
-            // Create initial transaction record (excluding deposit)
-            $roomCharge = $booking->total_price - ($booking->deposit_amount ?? 0);
+            // Create initial transaction record (room charge only; deposit is tracked separately as guarantee info)
+            $roomCharge = $booking->total_price;
             Transaction::create([
                 'hotel_id' => active_hotel_id(),
                 'booking_id' => $booking->id,
@@ -188,23 +188,6 @@ class BookingService
                 'description' => 'Booking charge for room ' . $room->room_number . ($includeBreakfast ? ' (including breakfast)' : ''),
                 'status' => $roomCharge <= 0 ? 'success' : 'pending',
             ]);
-
-            // Separate deposit transaction
-            if (($booking->deposit_amount ?? 0) > 0) {
-                Transaction::create([
-                    'hotel_id' => active_hotel_id(),
-                    'booking_id' => $booking->id,
-                    'guest_id' => $data['guest_id'],
-                    'user_id' => $userId,
-                    'type' => 'charge',
-                    'amount' => $booking->deposit_amount,
-                    'payment_method' => null,
-                    'reference_id' => 'DEPOSIT-' . $booking->id,
-                    'description' => 'Security Deposit (Jaminan) - Room ' . $room->room_number,
-                    'status' => 'pending',
-                    'is_deposit' => true,
-                ]);
-            }
 
             // Audit log
             $guestName = $booking->guest?->name ?? (\App\Models\Guest::find($data['guest_id'])?->name ?? 'Guest #' . $booking->guest_id);
@@ -287,26 +270,10 @@ class BookingService
 
             $roomIdentifier = $booking->is_custom ? $booking->custom_room_name : ($booking->room ? $booking->room->room_number : 'N/A');
 
-            // Add security deposit if requested
+            // Record security deposit as informational guarantee only (not billed in total_price or reports)
             if ($securityDeposit > 0) {
-                $roomNum = $booking->room ? $booking->room->room_number : ($booking->custom_room_name ?? 'N/A');
-                // Keep the app-wide invariant: total_price includes deposit_amount
-                // (createBooking, update, editDeposit, deleteDeposit all maintain it).
                 $booking->update([
-                    'deposit_amount' => $booking->deposit_amount + $securityDeposit,
-                    'total_price' => $booking->total_price + $securityDeposit,
-                ]);
-                \App\Models\Transaction::create([
-                    'booking_id' => $booking->id,
-                    'hotel_id' => $booking->hotel_id,
-                    'user_id' => Auth::id(),
-                    'type' => 'charge',
-                    'amount' => $securityDeposit,
-                    'reference_id' => 'DEPOSIT-' . $booking->id,
-                    'description' => 'Security Deposit (Jaminan) - Room ' . $roomNum,
-                    'status' => 'success',
-                    'is_deposit' => true,
-                    'payment_method' => 'cash',
+                    'deposit_amount' => (float) ($booking->deposit_amount ?? 0) + $securityDeposit,
                 ]);
             }
 
@@ -379,7 +346,7 @@ class BookingService
                         $newDiscountAmount = round($discountPerNight * $actualNights, 2);
                     }
                     
-                    $newTotalPrice = $newBasePrice - $newDiscountAmount + ($booking->deposit_amount ?? 0);
+                    $newTotalPrice = max(0, $newBasePrice - $newDiscountAmount);
                     
                     // Update data booking
                     $booking->update([
@@ -418,31 +385,24 @@ class BookingService
                 ->where('is_deposit', false) // Exclude deposit items
                 ->sum('amount');
 
-            // --- LOGIKA REFUND JAMINAN ---
+            // --- LOGIKA REFUND JAMINAN (Hanya catatan jaminan, tidak mengubah total_price atau kas/laporan) ---
             $refundDeposit = request('refund_deposit') === '1';
             if ($refundDeposit && $booking->deposit_amount > 0) {
                 $depositToRefund = $booking->deposit_amount;
-                
-                // Kurangi total price karena jaminan dikembalikan (tidak jadi pendapatan)
+
                 $booking->update([
-                    'total_price' => $booking->total_price - $depositToRefund,
-                    'deposit_amount' => 0 // Mark as refunded/cleared
+                    'deposit_amount' => 0, // Mark guarantee as returned/cleared
                 ]);
 
-                // Update transaksi tagihan awal (BOOK-xxx)
-                Transaction::where('booking_id', $booking->id)
-                    ->where('reference_id', 'BOOK-' . $booking->id)
-                    ->decrement('amount', $depositToRefund);
-                
                 \App\Models\AuditLog::log(
                     'booking.deposit_refunded',
-                    "Jaminan sebesar Rp " . number_format($depositToRefund) . " dikembalikan saat checkout.",
+                    "Jaminan sebesar Rp " . number_format($depositToRefund) . " dikembalikan ke tamu saat checkout (tidak masuk kas/laporan).",
                     $booking
                 );
             }
             // --- SELESAI LOGIKA REFUND JAMINAN ---
 
-            // Calculate final bill including any POS charges
+            // Calculate final bill including any POS charges (strictly excluding deposits)
             $posCharges = $booking->posOrders()
                 ->where('payment_status', 'unpaid')
                 ->where('status', '!=', 'cancelled')
@@ -452,14 +412,13 @@ class BookingService
                 ->where('type', 'charge')
                 ->where('status', 'success')
                 ->where('reference_id', null) // Only manual charges, exclude BOOK-xxx
-                ->where('is_deposit', false) // Exclude deposit items
+                ->where(function ($q) {
+                    $q->where('is_deposit', false)->orWhereNull('is_deposit');
+                })
                 ->sum('amount');
 
-            $totalInvoice = $booking->total_price + $posCharges + $additionalCharges;
-            $alreadyPaid = Transaction::where('booking_id', $booking->id)
-                ->where('type', 'payment')
-                ->where('status', 'success')
-                ->sum('amount');
+            $totalInvoice = BookingPriceService::effectiveTotalPrice($booking) + $posCharges + $additionalCharges;
+            $alreadyPaid = BookingPriceService::totalPaid($booking);
             
             $outstandingBalance = $totalInvoice - $alreadyPaid;
 

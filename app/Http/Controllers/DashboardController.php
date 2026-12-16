@@ -87,14 +87,15 @@ class DashboardController extends Controller
             ->get()
             ->filter(function ($booking) {
                 $grandTotal = BookingPriceService::grandTotal($booking);
-                $totalPaid = $booking->transactions->where('type', 'payment')->where('status', 'success')->sum('amount');
+                $totalPaid = BookingPriceService::totalPaid($booking);
                 return ($grandTotal - $totalPaid) > 0.1;
             });
 
-        // Today's revenue
+        // Today's revenue (exclude deposits)
         $todayRevenue = Transaction::whereDate('created_at', $today)
             ->where('type', 'payment')
             ->where('status', 'success')
+            ->nonDeposit()
             ->sum('amount');
 
         // Monthly revenue report using service for consistency

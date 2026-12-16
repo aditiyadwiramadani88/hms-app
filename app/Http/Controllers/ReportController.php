@@ -198,10 +198,10 @@ class ReportController extends Controller
         $query = \App\Models\Transaction::with(['guest', 'booking.room', 'booking.bookingSource', 'user', 'bankAccount'])
             ->where('hotel_id', active_hotel_id())
             ->whereBetween('created_at', [$startDate, $endDate])
+            ->nonDeposit()
             ->where(function($q) {
                 $q->where('is_markup', false)->orWhereNull('is_markup');
             })
-            ->when($type === 'deposit', fn($q) => $q->where('is_deposit', true))
             ->when($type && $type !== 'deposit', fn($q) => $q->where('type', $type));
 
         $transactions = $query->orderBy('created_at', 'desc')->paginate(50);
@@ -210,6 +210,7 @@ class ReportController extends Controller
             'income' => \App\Models\Transaction::where('hotel_id', active_hotel_id())
                 ->whereBetween('created_at', [$startDate, $endDate])
                 ->where('type', 'payment')
+                ->nonDeposit()
                 ->where(function($q) {
                     $q->where('is_markup', false)->orWhereNull('is_markup');
                 })
@@ -217,13 +218,16 @@ class ReportController extends Controller
             'charge' => \App\Models\Transaction::where('hotel_id', active_hotel_id())
                 ->whereBetween('created_at', [$startDate, $endDate])
                 ->where('type', 'charge')
+                ->nonDeposit()
                 ->where(function($q) {
                     $q->where('is_markup', false)->orWhereNull('is_markup');
                 })
                 ->sum('amount'),
             'refund' => \App\Models\Transaction::where('hotel_id', active_hotel_id())
                 ->whereBetween('created_at', [$startDate, $endDate])
-                ->where('type', 'refund')->sum('amount'),
+                ->where('type', 'refund')
+                ->nonDeposit()
+                ->sum('amount'),
             'expense' => \App\Models\Transaction::where('hotel_id', active_hotel_id())
                 ->whereBetween('created_at', [$startDate, $endDate])
                 ->where('type', 'expense')
@@ -309,6 +313,7 @@ class ReportController extends Controller
             ->where('type', 'payment')
             ->where('payment_method', 'bank_transfer')
             ->where('status', 'success')
+            ->nonDeposit()
             ->whereYear('created_at', $month->year)
             ->whereMonth('created_at', $month->month)
             ->where(function ($q) {

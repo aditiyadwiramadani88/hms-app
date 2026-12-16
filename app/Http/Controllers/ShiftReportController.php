@@ -110,10 +110,11 @@ class ShiftReportController extends Controller
             $shiftEnd->addDay();
         }
 
-        // Get transactions within this shift time window
+        // Get transactions within this shift time window (exclude deposits)
         $transactions = Transaction::with(['booking.room', 'booking.guest', 'guest', 'bankAccount'])
             ->where('hotel_id', $hotelId)
             ->where('status', 'success')
+            ->nonDeposit()
             ->where(function ($q) {
                 $q->where('is_markup', false)->orWhereNull('is_markup');
             })

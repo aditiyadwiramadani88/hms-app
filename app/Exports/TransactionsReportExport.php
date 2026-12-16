@@ -32,6 +32,7 @@ class TransactionsReportExport implements FromCollection, WithHeadings, WithMapp
 
         return Transaction::with(['guest', 'booking.room', 'user', 'bankAccount'])
             ->where('hotel_id', active_hotel_id())
+            ->nonDeposit()
             ->where(function($q) {
                 $q->where('is_markup', false)->orWhereNull('is_markup');
             })

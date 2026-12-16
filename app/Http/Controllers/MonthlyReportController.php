@@ -34,7 +34,7 @@ class MonthlyReportController extends Controller
             'room',
             'bookingSource',
             'transactions' => function ($q) {
-                $q->where('type', 'payment')->where('status', 'success');
+                $q->where('type', 'payment')->where('status', 'success')->nonDeposit();
             },
             'user',
         ])

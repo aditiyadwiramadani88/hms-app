@@ -233,10 +233,11 @@ class ReportService
 
         $totalExpenses = $purchaseExpenses + $operationalExpenses;
 
-        // Direct transaction payments (Exclude markups)
+        // Direct transaction payments (Exclude markups and deposits)
         $paymentRevenueQuery = Transaction::whereBetween('created_at', [$startDate, $endDate])
             ->where('type', 'payment')
             ->where('status', 'success')
+            ->nonDeposit()
             ->where(function($q) {
                 $q->where('is_markup', false)->orWhereNull('is_markup');
             })
@@ -251,11 +252,12 @@ class ReportService
         }
         $paymentRevenue = $paymentRevenueQuery->get()->pluck(null, 'payment_method');
 
-        // Detailed payments by Bank Account (excluding markups) - This is for "Uang yang Disetor"
+        // Detailed payments by Bank Account (excluding markups and deposits) - This is for "Uang yang Disetor"
         $paymentsByAccountQuery = Transaction::withoutGlobalScopes()
             ->whereBetween('transactions.created_at', [$startDate, $endDate])
             ->where('transactions.type', 'payment')
             ->where('transactions.status', 'success')
+            ->nonDeposit()
             ->where(function($q) {
                 $q->where('transactions.is_markup', false)->orWhereNull('transactions.is_markup');
             })
@@ -272,10 +274,11 @@ class ReportService
         }
         $paymentsByAccount = $paymentsByAccountQuery->get();
 
-        // Refunds
+        // Refunds (exclude deposit returns)
         $refundsQuery = Transaction::whereBetween('created_at', [$startDate, $endDate])
             ->where('type', 'refund')
-            ->where('status', 'success');
+            ->where('status', 'success')
+            ->nonDeposit();
         if ($hotelId) {
             $refundsQuery->where('hotel_id', $hotelId);
         }
@@ -319,11 +322,12 @@ class ReportService
         }
         $totalMarkupRevenue = $markupRevenueQuery->sum('amount');
 
-        // Realized vs Unrealized Revenue calculation
+        // Realized vs Unrealized Revenue calculation (exclude deposits)
         $realizedRevenueQuery = Transaction::whereBetween('created_at', [$startDate, $endDate])
             ->where('status', 'success')
             ->where('is_realized', true)
             ->where('type', 'payment')
+            ->nonDeposit()
             ->where(function($q) {
                 $q->where('is_markup', false)->orWhereNull('is_markup');
             });
@@ -342,6 +346,7 @@ class ReportService
         $cashReceivedQuery = Transaction::whereBetween('created_at', [$startDate, $endDate])
             ->where('type', 'payment')
             ->where('status', 'success')
+            ->nonDeposit()
             ->where(function ($q) {
                 $q->whereNull('reference_id')->orWhere('reference_id', '!=', 'MANUAL_INCOME');
             });

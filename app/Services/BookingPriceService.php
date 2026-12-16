@@ -7,11 +7,11 @@ use App\Models\Booking;
 class BookingPriceService
 {
     /**
-     * Resolve effective room + security deposit total from booking columns.
+     * Resolve effective room-only total from booking columns (strictly excluding security deposit).
      *
-     * App invariant: bookings.total_price = base_price - discount + tax + breakfast + deposit_amount.
-     * If a legacy/edited booking stored total_price without deposit_amount, add deposit_amount
-     * so grandTotal never drops the deposit.
+     * App invariant: bookings.total_price = base_price - discount + tax + breakfast (NO deposit).
+     * If a legacy booking still has deposit_amount baked into total_price, strip it here so
+     * Grand Total never includes refundable security deposits.
      */
     public static function effectiveTotalPrice(Booking $booking): float
     {
@@ -26,54 +26,52 @@ class BookingPriceService
                 + (float) $booking->tax_amount
                 + $breakfastTotal;
 
-            if ($roomNet > 0 && abs($totalPrice - $roomNet) <= 1) {
-                $totalPrice += $depositAmount;
+            if ($roomNet >= 0 && abs($totalPrice - ($roomNet + $depositAmount)) <= 1) {
+                $totalPrice = $roomNet;
             }
         }
 
-        return $totalPrice;
+        return max(0, $totalPrice);
     }
 
+    /**
+     * Total billable amount for a booking (room + manual extra charges + POS orders).
+     * Refundable deposits are strictly informational guarantees and are NEVER included.
+     */
     public static function grandTotal(Booking $booking): float
     {
         $manualCharges = $booking->transactions()
             ->where('type', 'charge')
             ->where('status', 'success')
             ->whereNull('reference_id')
-            ->where('is_deposit', false)
+            ->where(function ($q) {
+                $q->where('is_deposit', false)->orWhereNull('is_deposit');
+            })
             ->sum('amount');
 
         $posTotal = $booking->posOrders()
             ->where('status', '!=', 'cancelled')
             ->sum('total_amount');
 
-        // total_price already includes the deposit set at booking creation
-        // (DEPOSIT-{id} charge) — only add deposit charges made afterwards
-        // (e.g. via Add Charge mid-stay), or DEPOSIT-{id} if deposit_amount column is 0 on active booking.
-        $depositAmount = (float) ($booking->deposit_amount ?? 0);
-        $extraDeposit = $booking->transactions()
-            ->where('type', 'charge')
-            ->where('is_deposit', true)
-            ->where(function ($q) use ($booking, $depositAmount) {
-                $q->whereNull('reference_id');
-                if ($depositAmount > 0 || $booking->status === 'checked_out') {
-                    $q->orWhere('reference_id', '!=', 'DEPOSIT-' . $booking->id);
-                } else {
-                    $q->orWhere('reference_id', '!=', '');
-                }
+        return static::effectiveTotalPrice($booking) + (float) $manualCharges + (float) $posTotal;
+    }
+
+    /**
+     * Total non-deposit payments received for this booking.
+     */
+    public static function totalPaid(Booking $booking): float
+    {
+        return (float) $booking->transactions()
+            ->where('type', 'payment')
+            ->where('status', 'success')
+            ->where(function ($q) {
+                $q->where('is_deposit', false)->orWhereNull('is_deposit');
             })
             ->sum('amount');
-
-        return static::effectiveTotalPrice($booking) + $manualCharges + $posTotal + $extraDeposit;
     }
 
     public static function remainingBalance(Booking $booking): float
     {
-        $totalPaid = $booking->transactions()
-            ->where('type', 'payment')
-            ->where('status', 'success')
-            ->sum('amount');
-
-        return max(0, round(static::grandTotal($booking) - $totalPaid, 2));
+        return max(0, round(static::grandTotal($booking) - static::totalPaid($booking), 2));
     }
 }

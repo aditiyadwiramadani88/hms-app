@@ -166,6 +166,7 @@ class DailyReportController extends Controller
         $transactions = Transaction::with(['booking.room.roomType', 'booking.guest', 'booking.bookingSource', 'guest', 'user', 'bankAccount', 'category'])
             ->where('hotel_id', $hotelId)
             ->where('status', 'success')
+            ->nonDeposit()
             ->where(function ($q) {
                 $q->where('is_markup', false)->orWhereNull('is_markup');
             })
@@ -215,8 +216,8 @@ class DailyReportController extends Controller
         return [
                 'room' => $booking->room?->room_number ?? ($booking->custom_room_name ?? '-'),
                 'guest' => $booking->guest?->name ?? '-',
-                'total' => (float) $booking->total_price,
-                'paid' => (float) $booking->transactions()->where('type', 'payment')->where('status', 'success')->sum('amount'),
+                'total' => \App\Services\BookingPriceService::effectiveTotalPrice($booking),
+                'paid' => \App\Services\BookingPriceService::totalPaid($booking),
             ];
         });
 
@@ -285,15 +286,6 @@ class DailyReportController extends Controller
                     $keterangan = trim($keterangan) === ''
                         ? $guestName
                         : $keterangan . ' - ' . $guestName;
-                }
-                // Flag payments that include a (refundable) deposit so the
-                // amount is self-explanatory, e.g. "Febri (+50k deposit)".
-                if ($trx->type === 'payment' && (float) ($trx->booking->deposit_amount ?? 0) > 0) {
-                    $dep = (float) $trx->booking->deposit_amount;
-                    $depLabel = fmod($dep, 1000) == 0.0
-                        ? number_format($dep / 1000, 0, ',', '.') . 'k'
-                        : number_format($dep, 0, ',', '.');
-                    $keterangan .= ' (+' . $depLabel . ' deposit)';
                 }
             } else {
                 // Try to extract room number from description for non-booking transactions
