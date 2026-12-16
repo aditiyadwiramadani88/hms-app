@@ -1336,14 +1336,6 @@
                             <div class="col">
                                 <input type="text" id="itemSearch" class="form-control" placeholder="Search item...">
                             </div>
-                            <div class="col-auto">
-                                <select id="categoryFilter" class="form-select" style="width: 150px;">
-                                    <option value="">All Categories</option>
-                                    @foreach(\App\Models\InventoryCategory::all() as $cat)
-                                        <option value="{{ $cat->name }}">{{ $cat->name }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
                         </div>
                     </div>
                     <div class="item-list-container" style="max-height: 400px; overflow-y: auto;">
@@ -2260,24 +2252,20 @@
 
             // Filter Items
             const itemSearch = document.getElementById('itemSearch');
-            const categoryFilter = document.getElementById('categoryFilter');
             function filter() {
-                const s = itemSearch.value.toLowerCase();
-                const c = categoryFilter.value;
+                const s = itemSearch ? itemSearch.value.toLowerCase() : '';
                 document.querySelectorAll('.item-row').forEach(row => {
-                    const match = row.dataset.name.includes(s) && (!c || row.dataset.category === c);
+                    const match = row.dataset.name.includes(s);
                     row.style.display = match ? '' : 'none';
                 });
             }
             if(itemSearch) itemSearch.addEventListener('input', filter);
-            if(categoryFilter) categoryFilter.addEventListener('change', filter);
 
             // Re-init filter when modal opens (handles modal rendering quirks)
             const addItemModal = document.getElementById('addItemModal');
             if (addItemModal) {
                 addItemModal.addEventListener('shown.bs.modal', function() {
                     if (itemSearch) itemSearch.value = '';
-                    if (categoryFilter) categoryFilter.value = '';
                     filter();
                 });
             }
