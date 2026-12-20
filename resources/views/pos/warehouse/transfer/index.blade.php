@@ -198,12 +198,7 @@
 <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
 <script>
     (function() {
-        const inventories = @json($inventories->map(fn($inv) => [
-            'id' => $inv->id,
-            'name' => $inv->name,
-            'stock' => (int) $inv->stock,
-            'unit' => $inv->unit ?? 'pcs',
-        ])->values());
+        const inventories = @json($inventoryPayload ?? []);
         const warehouseStockMap = @json($warehouseStockMap ?? []);
 
         const fromSelect = document.getElementById('from_warehouse_id');

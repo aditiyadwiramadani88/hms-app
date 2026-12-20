@@ -69,11 +69,21 @@ class WarehouseTransferController extends Controller
         $defaultStorageWarehouse = $sourceWarehouses->firstWhere('type', 'storage');
         $defaultDisplayWarehouse = $sourceWarehouses->firstWhere('type', 'display');
 
+        $inventoryPayload = $inventories->map(function ($inv) {
+            return [
+                'id' => $inv->id,
+                'name' => $inv->name,
+                'stock' => (int) $inv->stock,
+                'unit' => $inv->unit ?? 'pcs',
+            ];
+        })->values();
+
         return view('pos.warehouse.transfer.index', compact(
             'transfers',
             'sourceWarehouses',
             'allWarehouses',
             'inventories',
+            'inventoryPayload',
             'warehouseStockMap',
             'defaultStorageWarehouse',
             'defaultDisplayWarehouse'
