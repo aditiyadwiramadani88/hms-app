@@ -8,7 +8,7 @@
 @section('content')
     @component('components.breadcrumb')
         @slot('li_1')
-            Master Data
+            Front Office
         @endslot
         @slot('title')
             Mutasi Lintas Gudang

@@ -69,14 +69,18 @@
                 @endcan
 
                 <!-- FRONT OFFICE -->
-                @canany(['manage reservations', 'manage pos', 'view own bookings'])
+                @canany(['manage reservations', 'manage pos', 'view own bookings', 'manage procurement', 'manage warehouse'])
+                @php
+                    $isFrontOfficeRoute = request()->routeIs('bookings.*', 'guests.*', 'pos.*', 'inventory.*', 'warehouse.*', 'purchases.*');
+                    $isFrontOfficePosRoute = request()->routeIs('pos.*', 'inventory.*', 'warehouse.index', 'warehouse.create', 'warehouse.edit', 'warehouse.show');
+                @endphp
                 <li class="menu-title mt-2"><span><i class="bx bx-buildings me-1"></i>{{ __('translation.front_office') }}</span></li>
                 <li class="nav-item">
-                    <a class="nav-link menu-link" href="#sidebarFrontOffice" data-bs-toggle="collapse" role="button" aria-expanded="false" aria-controls="sidebarFrontOffice">
+                    <a class="nav-link menu-link {{ $isFrontOfficeRoute ? 'active' : '' }}" href="#sidebarFrontOffice" data-bs-toggle="collapse" role="button" aria-expanded="{{ $isFrontOfficeRoute ? 'true' : 'false' }}" aria-controls="sidebarFrontOffice">
                         <i class="bx bx-buildings"></i> <span>{{ __('translation.front_office') }}</span>
                         <span class="menu-arrow"></span>
                     </a>
-                    <div class="collapse menu-dropdown" id="sidebarFrontOffice">
+                    <div class="collapse menu-dropdown {{ $isFrontOfficeRoute ? 'show' : '' }}" id="sidebarFrontOffice">
                         <ul class="nav nav-sm flex-column">
                             @can('bookings.list')
                             <li class="nav-item">
@@ -113,11 +117,11 @@
                             @can('manage pos')
                             @if(!auth()->user()->hasRole('Front Page Only'))
                             <li class="nav-item">
-                                <a class="nav-link menu-link" href="#sidebarFrontOfficePOS" data-bs-toggle="collapse" role="button" aria-expanded="{{ request()->routeIs('pos.*', 'inventory.*', 'warehouse.*') ? 'true' : 'false' }}">
+                                <a class="nav-link menu-link" href="#sidebarFrontOfficePOS" data-bs-toggle="collapse" role="button" aria-expanded="{{ $isFrontOfficePosRoute ? 'true' : 'false' }}">
                                     <span>{{ __('translation.pos') }}</span>
                                     <span class="menu-arrow"></span>
                                 </a>
-                                <div class="collapse {{ request()->routeIs('pos.*', 'inventory.*', 'warehouse.*') ? 'show' : '' }}" id="sidebarFrontOfficePOS">
+                                <div class="collapse {{ $isFrontOfficePosRoute ? 'show' : '' }}" id="sidebarFrontOfficePOS">
                                     <ul class="nav nav-sm flex-column ps-3">
                                         <li class="nav-item">
                                             <a href="{{ route('pos.index') }}" class="nav-link {{ request()->routeIs('pos.index', 'pos.create', 'pos.show') && !request()->routeIs('pos.rental.*') ? 'active' : '' }}">Kasir POS</a>
@@ -133,16 +137,23 @@
                                         </li>
                                         @can('manage warehouse')
                                         <li class="nav-item">
-                                            <a href="{{ route('warehouse.index') }}" class="nav-link">Gudang & Etalase</a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a href="{{ route('warehouse.transfer.index') }}" class="nav-link">Mutasi Lintas Gudang</a>
+                                            <a href="{{ route('warehouse.index') }}" class="nav-link {{ request()->routeIs('warehouse.index', 'warehouse.create', 'warehouse.edit', 'warehouse.show') ? 'active' : '' }}">Gudang & Etalase</a>
                                         </li>
                                         @endcan
                                     </ul>
                                 </div>
                             </li>
                             @endif
+                            @endcan
+                            @can('manage procurement')
+                            <li class="nav-item">
+                                <a href="{{ route('purchases.index') }}" class="nav-link {{ request()->routeIs('purchases.*') ? 'active' : '' }}">{{ __('translation.purchases') }}</a>
+                            </li>
+                            @endcan
+                            @can('manage warehouse')
+                            <li class="nav-item">
+                                <a href="{{ route('warehouse.transfer.index') }}" class="nav-link {{ request()->routeIs('warehouse.transfer.*') ? 'active' : '' }}">Mutasi Lintas Gudang</a>
+                            </li>
                             @endcan
                         </ul>
                     </div>
@@ -399,16 +410,6 @@
                             --}}
                         </ul>
                     </div>
-                </li>
-                @endcan
-
-                <!-- PROCUREMENT -->
-                @can('manage procurement')
-                <li class="menu-title mt-2"><span><i class="ri-shopping-bag-3-line me-1"></i>{{ __('translation.procurement') }}</span></li>
-                 <li class="nav-item">
-                    <a class="nav-link menu-link" href="{{ route('purchases.index') }}">
-                        <i class="ri-shopping-cart-2-line"></i> <span>{{ __('translation.purchases') }}</span>
-                    </a>
                 </li>
                 @endcan
 
