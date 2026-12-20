@@ -145,16 +145,33 @@
                             </li>
                             @endif
                             @endcan
-                            @can('manage procurement')
+                            @canany(['manage procurement', 'manage warehouse'])
+                            @if(!auth()->user()->hasRole('Front Page Only'))
+                            @php
+                                $isFrontOfficePurchaseRoute = request()->routeIs('purchases.*', 'warehouse.transfer.*');
+                            @endphp
                             <li class="nav-item">
-                                <a href="{{ route('purchases.index') }}" class="nav-link {{ request()->routeIs('purchases.*') ? 'active' : '' }}">{{ __('translation.purchases') }}</a>
+                                <a class="nav-link menu-link {{ $isFrontOfficePurchaseRoute ? 'active' : '' }}" href="#sidebarFrontOfficePurchase" data-bs-toggle="collapse" role="button" aria-expanded="{{ $isFrontOfficePurchaseRoute ? 'true' : 'false' }}" aria-controls="sidebarFrontOfficePurchase">
+                                    <span>Purchase</span>
+                                    <span class="menu-arrow"></span>
+                                </a>
+                                <div class="collapse {{ $isFrontOfficePurchaseRoute ? 'show' : '' }}" id="sidebarFrontOfficePurchase">
+                                    <ul class="nav nav-sm flex-column ps-3">
+                                        @can('manage procurement')
+                                        <li class="nav-item">
+                                            <a href="{{ route('purchases.index') }}" class="nav-link {{ request()->routeIs('purchases.*') ? 'active' : '' }}">Purchase Management</a>
+                                        </li>
+                                        @endcan
+                                        @can('manage warehouse')
+                                        <li class="nav-item">
+                                            <a href="{{ route('warehouse.transfer.index') }}" class="nav-link {{ request()->routeIs('warehouse.transfer.*') ? 'active' : '' }}">Mutasi Lintas Gudang</a>
+                                        </li>
+                                        @endcan
+                                    </ul>
+                                </div>
                             </li>
-                            @endcan
-                            @can('manage warehouse')
-                            <li class="nav-item">
-                                <a href="{{ route('warehouse.transfer.index') }}" class="nav-link {{ request()->routeIs('warehouse.transfer.*') ? 'active' : '' }}">Mutasi Lintas Gudang</a>
-                            </li>
-                            @endcan
+                            @endif
+                            @endcanany
                         </ul>
                     </div>
                 </li>
