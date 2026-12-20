@@ -27,10 +27,21 @@
                     </div>
                     <div class="card-body">
                          <div class="row">
-                            <div class="col-md-6 mb-3">
-                                <label for="supplier_id" class="form-label">Supplier <span class="text-danger">*</span></label>
-                                <select class="form-select @error('supplier_id') is-invalid @enderror" name="supplier_id" id="supplier_id" required>
-                                    <option value="">Select a supplier</option>
+                            <div class="col-md-4 mb-3">
+                                <label for="purchase_category" class="form-label">Kategori Pembelian <span class="text-danger">*</span></label>
+                                <select class="form-select @error('category') is-invalid @enderror" name="category" id="purchase_category" required>
+                                    <option value="produk" {{ old('category', 'produk') === 'produk' ? 'selected' : '' }}>Produk (POS / Jualan)</option>
+                                    <option value="ops" {{ old('category') === 'ops' ? 'selected' : '' }}>Ops (Operasional Harian)</option>
+                                    <option value="ops_gudang" {{ old('category') === 'ops_gudang' ? 'selected' : '' }}>Ops Gudang (Alat Kebersihan)</option>
+                                </select>
+                                @error('category')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label for="supplier_id" class="form-label">Supplier <span class="text-muted fs-11">(Opsional)</span></label>
+                                <select class="form-select @error('supplier_id') is-invalid @enderror" name="supplier_id" id="supplier_id">
+                                    <option value="">-- Tanpa Supplier --</option>
                                     @foreach($suppliers as $supplier)
                                         <option value="{{ $supplier->id }}" {{ old('supplier_id') == $supplier->id ? 'selected' : '' }}>{{ $supplier->name }}</option>
                                     @endforeach
@@ -39,7 +50,7 @@
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
                             </div>
-                            <div class="col-md-6 mb-3">
+                            <div class="col-md-4 mb-3">
                                 <label for="purchase_date" class="form-label">Purchase Date <span class="text-danger">*</span></label>
                                 <input type="text" class="form-control flatpickr-input @error('purchase_date') is-invalid @enderror" 
                                        id="purchase_date" name="purchase_date" value="{{ old('purchase_date', date('Y-m-d')) }}" required>
@@ -52,14 +63,18 @@
                 </div>
 
                 <div class="card">
-                    <div class="card-header">
+                    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
                          <h5 class="card-title mb-0"><i class="ri-add-circle-line me-2"></i>Add Items</h5>
+                         <button type="button" class="btn btn-soft-primary btn-sm" id="btnOpenQuickAddModal">
+                             <i class="ri-add-box-line me-1"></i> Tambah Barang Baru
+                         </button>
                     </div>
                     <div class="card-body">
                         <div class="row align-items-end">
-                            <div class="col-md-12 mb-3">
-                                <label for="item_search" class="form-label">Search Inventory Item</label>
+                            <div class="col-md-12 mb-2">
+                                <label for="item_search" class="form-label">Cari Barang (<span id="search_category_label" class="fw-semibold text-primary">Produk</span>)</label>
                                 <select class="form-control" id="item_search"></select>
+                                <small class="text-muted">Barang belum ada di daftar? Klik <strong>Tambah Barang Baru</strong> untuk langsung menambahkannya tanpa pindah halaman.</small>
                             </div>
                         </div>
                     </div>
@@ -134,6 +149,71 @@
             </div>
         </div>
     </form>
+
+    {{-- Modal Popup: Quick Add New Product / Ops Item --}}
+    <div class="modal fade" id="quickAddItemModal" tabindex="-1" aria-labelledby="quickAddItemModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-light">
+                    <h5 class="modal-title" id="quickAddItemModalLabel">
+                        <i class="ri-add-box-line me-1 text-primary"></i> Tambah Barang Baru
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="quickAddItemForm">
+                    @csrf
+                    <div class="modal-body">
+                        <div id="quickAddAlert" class="alert alert-danger d-none py-2 px-3 fs-12"></div>
+                        <div class="mb-3">
+                            <label class="form-label">Tipe Barang <span class="text-danger">*</span></label>
+                            <select class="form-select" name="item_type" id="qa_item_type" required>
+                                <option value="produk">Produk (POS / Jualan)</option>
+                                <option value="ops">Ops (Operasional Harian)</option>
+                                <option value="ops_gudang">Ops Gudang (Alat Kebersihan)</option>
+                            </select>
+                            <small class="text-muted">Otomatis mengikuti kategori pembelian yang sedang dipilih.</small>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Nama Barang <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" name="name" id="qa_name" placeholder="Contoh: Sabun Pel / Tisu / Aqua" required>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Satuan</label>
+                                <input type="text" class="form-control" name="unit" id="qa_unit" value="pcs" placeholder="pcs / botol / pack">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Kategori Inventory <span class="text-muted fs-11">(Opsional)</span></label>
+                                <select class="form-select" name="category_id" id="qa_category_id">
+                                    <option value="">-- Tanpa Kategori --</option>
+                                    @foreach($inventoryCategories ?? [] as $cat)
+                                        <option value="{{ $cat->id }}">{{ $cat->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Harga Beli (Rp)</label>
+                                <input type="number" class="form-control" name="purchase_price" id="qa_purchase_price" value="0" min="0" step="100">
+                            </div>
+                            <div class="col-md-6 mb-3" id="qa_selling_price_wrap">
+                                <label class="form-label">Harga Jual (Rp)</label>
+                                <input type="number" class="form-control" name="price_per_unit" id="qa_price_per_unit" value="0" min="0" step="100">
+                            </div>
+                        </div>
+                        <small class="text-muted d-block">Stok awal dimulai dari 0 dan akan otomatis bertambah saat Purchase Order ini disimpan dengan status <strong>Received</strong>.</small>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary" id="btnSubmitQuickAdd">
+                            <i class="ri-save-line me-1"></i> Simpan &amp; Masukkan ke Order
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
 @endsection
 @section('script')
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
@@ -142,32 +222,66 @@
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             flatpickr('.flatpickr-input');
-            $('#supplier_id').select2();
+            $('#supplier_id').select2({
+                placeholder: '-- Tanpa Supplier --',
+                allowClear: true
+            });
 
             var statusSelect = document.getElementById('purchase_status');
+            var categorySelect = document.getElementById('purchase_category');
             var warehouseField = document.getElementById('warehouse_field');
             var warehouseSelect = document.getElementById('warehouse_id');
+            var searchCategoryLabel = document.getElementById('search_category_label');
+
+            const categoryLabels = {
+                produk: 'Produk',
+                ops: 'Ops',
+                ops_gudang: 'Ops Gudang (Alat Kebersihan)'
+            };
+
             function toggleWarehouseField() {
                 var isReceived = statusSelect.value === 'received';
-                warehouseField.style.display = isReceived ? '' : 'none';
-                warehouseSelect.required = isReceived;
+                var isProduk = categorySelect.value === 'produk';
+                var needWh = isReceived && isProduk;
+                warehouseField.style.display = needWh ? '' : 'none';
+                warehouseSelect.required = needWh;
+                if (searchCategoryLabel) {
+                    searchCategoryLabel.textContent = categoryLabels[categorySelect.value] || 'Produk';
+                }
             }
             statusSelect.addEventListener('change', toggleWarehouseField);
+            categorySelect.addEventListener('change', function() {
+                toggleWarehouseField();
+                $('#item_search').val(null).trigger('change');
+            });
             toggleWarehouseField();
 
             let itemCounter = 0;
+            let lastSearchTerm = '';
 
             $('#item_search').select2({
-                placeholder: 'Cari atau pilih item inventaris...',
+                placeholder: 'Cari atau pilih barang...',
                 allowClear: true,
                 minimumInputLength: 0,
+                language: {
+                    noResults: function() {
+                        const safeTerm = $('<div>').text(lastSearchTerm).html();
+                        const label = lastSearchTerm
+                            ? `+ Tambah "${safeTerm}" sebagai barang baru`
+                            : '+ Tambah Barang Baru';
+                        return `<div class="p-1"><button type="button" class="btn btn-sm btn-primary w-100 btn-select2-quick-add">${label}</button></div>`;
+                    }
+                },
+                escapeMarkup: function(markup) { return markup; },
                 ajax: {
                     url: "{{ route('api.inventory.search') }}",
                     dataType: 'json',
                     delay: 250,
                     data: function(params) {
+                        lastSearchTerm = (params.term || '').trim();
                         return {
                             term: params.term || '',
+                            category: categorySelect.value,
                             _token: "{{ csrf_token() }}",
                         };
                     },
@@ -176,12 +290,91 @@
                             results: data
                         };
                     },
-                    cache: true
+                    cache: false
                 }
             }).on('select2:select', function(e) {
                 var data = e.params.data;
                 addItem(data.id, data.text, data.price);
                 $(this).val(null).trigger('change');
+            });
+
+            // Quick-Add Modal logic
+            const quickAddModalEl = document.getElementById('quickAddItemModal');
+            const quickAddModal = new bootstrap.Modal(quickAddModalEl);
+            const qaTypeSelect = document.getElementById('qa_item_type');
+            const qaSellingWrap = document.getElementById('qa_selling_price_wrap');
+            const qaAlert = document.getElementById('quickAddAlert');
+
+            function syncQaTypeFields() {
+                qaSellingWrap.style.display = qaTypeSelect.value === 'produk' ? '' : 'none';
+                if (qaTypeSelect.value !== 'produk') {
+                    document.getElementById('qa_price_per_unit').value = 0;
+                }
+            }
+            qaTypeSelect.addEventListener('change', syncQaTypeFields);
+
+            function openQuickAdd(prefillName = '') {
+                qaAlert.classList.add('d-none');
+                qaAlert.textContent = '';
+                document.getElementById('quickAddItemForm').reset();
+                qaTypeSelect.value = categorySelect.value;
+                document.getElementById('qa_name').value = prefillName;
+                document.getElementById('qa_unit').value = 'pcs';
+                syncQaTypeFields();
+                quickAddModal.show();
+                setTimeout(() => document.getElementById('qa_name').focus(), 250);
+            }
+
+            document.getElementById('btnOpenQuickAddModal').addEventListener('click', function() {
+                openQuickAdd(lastSearchTerm);
+            });
+
+            $(document).on('mousedown click', '.btn-select2-quick-add', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                $('#item_search').select2('close');
+                openQuickAdd(lastSearchTerm);
+            });
+
+            document.getElementById('quickAddItemForm').addEventListener('submit', async function(e) {
+                e.preventDefault();
+                const btn = document.getElementById('btnSubmitQuickAdd');
+                btn.disabled = true;
+                qaAlert.classList.add('d-none');
+
+                try {
+                    const formData = new FormData(this);
+                    const res = await fetch("{{ route('api.inventory.quick-store') }}", {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRF-TOKEN': "{{ csrf_token() }}",
+                            'Accept': 'application/json',
+                        },
+                        body: formData
+                    });
+                    const json = await res.json();
+                    if (!res.ok || !json.success) {
+                        const errMsg = json.message || Object.values(json.errors || {}).flat().join(', ') || 'Gagal menyimpan barang.';
+                        qaAlert.textContent = errMsg;
+                        qaAlert.classList.remove('d-none');
+                        return;
+                    }
+
+                    // Sync purchase category if user changed item_type in modal
+                    if (json.item && json.item.item_type && categorySelect.value !== json.item.item_type) {
+                        categorySelect.value = json.item.item_type;
+                        toggleWarehouseField();
+                    }
+
+                    addItem(json.item.id, json.item.text, json.item.price);
+                    lastSearchTerm = '';
+                    quickAddModal.hide();
+                } catch (err) {
+                    qaAlert.textContent = 'Terjadi kesalahan koneksi saat menyimpan barang.';
+                    qaAlert.classList.remove('d-none');
+                } finally {
+                    btn.disabled = false;
+                }
             });
 
             function formatNumber(num) {

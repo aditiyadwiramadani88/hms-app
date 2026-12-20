@@ -718,6 +718,18 @@ Route::prefix('admin')->group(function () {
     Route::resource('purchases', PurchaseController::class)->middleware('permission:manage procurement')->except(['destroy']);
     Route::delete('/purchases/{purchase}', [PurchaseController::class, 'destroy'])->name('purchases.destroy')->middleware('permission:delete transactions');
     Route::get('/api/inventory/search', [PurchaseController::class, 'searchInventory'])->name('api.inventory.search')->middleware('permission:manage procurement');
+    Route::post('/api/inventory/quick-store', [InventoryController::class, 'quickStore'])->name('api.inventory.quick-store')->middleware('permission:manage procurement|manage pos|manage warehouse');
+
+    // Operational Inventory (Barang Ops & Gudang Alat Kebersihan)
+    Route::prefix('ops')->name('ops.')->middleware('permission:manage housekeeping|manage warehouse|manage procurement|manage pos')->group(function () {
+        Route::get('/items', [\App\Http\Controllers\OpsInventoryController::class, 'indexOps'])->name('items.index');
+        Route::post('/items', [\App\Http\Controllers\OpsInventoryController::class, 'storeOps'])->name('items.store');
+        Route::get('/cleaning-warehouse', [\App\Http\Controllers\OpsInventoryController::class, 'indexCleaning'])->name('cleaning.index');
+        Route::post('/cleaning-warehouse', [\App\Http\Controllers\OpsInventoryController::class, 'storeCleaning'])->name('cleaning.store');
+        Route::put('/inventory/{inventory}', [\App\Http\Controllers\OpsInventoryController::class, 'update'])->name('update');
+        Route::delete('/inventory/{inventory}', [\App\Http\Controllers\OpsInventoryController::class, 'destroy'])->name('destroy');
+        Route::post('/inventory/{inventory}/mutate', [\App\Http\Controllers\OpsInventoryController::class, 'mutate'])->name('mutate');
+    });
 
     // Assets Management
     Route::resource('asset-categories', AssetCategoryController::class)->middleware('permission:manage system');

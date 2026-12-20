@@ -29,12 +29,19 @@
                     <div class="row">
                         <div class="col-md-4">
                             <h6>Supplier Details:</h6>
-                            <p class="text-muted mb-1"><strong>Name:</strong> {{ $purchase->supplier->name }}</p>
-                            <p class="text-muted mb-1"><strong>Code:</strong> {{ $purchase->supplier->code }}</p>
-                            <p class="text-muted"><strong>Address:</strong> {{ $purchase->supplier->address }}</p>
+                            @if($purchase->supplier)
+                                <p class="text-muted mb-1"><strong>Name:</strong> {{ $purchase->supplier->name }}</p>
+                                <p class="text-muted mb-1"><strong>Code:</strong> {{ $purchase->supplier->code ?? '-' }}</p>
+                                <p class="text-muted"><strong>Address:</strong> {{ $purchase->supplier->address ?? '-' }}</p>
+                            @else
+                                <p class="text-muted mb-1"><em>Tanpa Supplier</em></p>
+                            @endif
                         </div>
                         <div class="col-md-4">
                             <h6>Purchase Info:</h6>
+                            <p class="text-muted mb-1"><strong>Kategori:</strong>
+                                <span class="badge bg-primary-subtle text-primary">{{ $purchase->categoryLabel() }}</span>
+                            </p>
                             <p class="text-muted mb-1"><strong>Date:</strong> {{ \Carbon\Carbon::parse($purchase->purchase_date)->format('d F Y') }}</p>
                             <p class="text-muted mb-1"><strong>Status:</strong> 
                                 @if($purchase->status === 'received')

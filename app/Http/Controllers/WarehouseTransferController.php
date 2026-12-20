@@ -44,6 +44,7 @@ class WarehouseTransferController extends Controller
             ->get();
 
         $inventories = Inventory::where('hotel_id', $hotelId)
+            ->produkOnly()
             ->with('warehouseStocks')
             ->orderBy('name')
             ->get();

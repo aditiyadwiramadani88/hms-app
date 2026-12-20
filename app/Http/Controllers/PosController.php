@@ -130,6 +130,7 @@ class PosController extends Controller
     public function create(Request $request)
     {
         $inventoryItems = Inventory::where('is_active', true)
+            ->produkOnly()
             ->excludeRental()
             ->orderBy('name')
             ->get();
@@ -249,6 +250,7 @@ class PosController extends Controller
             
         $inventoryItems = \App\Models\Inventory::where('hotel_id', active_hotel_id())
             ->where('is_active', true)
+            ->produkOnly()
             ->when($order->order_type === 'rental', fn($q) => $q->rentalOnly(), fn($q) => $q->excludeRental())
             ->orderBy('name')
             ->get();

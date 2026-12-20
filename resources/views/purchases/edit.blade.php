@@ -23,11 +23,15 @@
                     </div>
                     <div class="card-body">
                          <div class="row">
-                            <div class="col-md-6 mb-3">
+                            <div class="col-md-4 mb-3">
                                 <label class="form-label">Supplier</label>
-                                <input type="text" class="form-control" value="{{ $purchase->supplier->name ?? 'N/A' }}" readonly>
+                                <input type="text" class="form-control" value="{{ $purchase->supplier->name ?? 'Tanpa Supplier' }}" readonly>
                             </div>
-                            <div class="col-md-6 mb-3">
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Kategori</label>
+                                <input type="text" class="form-control" value="{{ $purchase->categoryLabel() }}" readonly>
+                            </div>
+                            <div class="col-md-4 mb-3">
                                 <label class="form-label">Purchase Date</label>
                                 <input type="text" class="form-control" value="{{ \Carbon\Carbon::parse($purchase->purchase_date)->format('d M Y') }}" readonly>
                             </div>
@@ -89,22 +93,24 @@
                                 <small class="text-muted mt-2 d-block">Received purchase orders cannot be changed back to draft.</small>
                             @endif
                         </div>
-                        @if($purchase->status == 'received')
-                        <div class="mb-3">
-                            <label class="form-label">Penempatan / Gudang</label>
-                            <input type="text" class="form-control" value="{{ $purchase->warehouse->name ?? '-' }}" readonly>
-                        </div>
-                        @else
-                        <div class="mb-3" id="warehouse_field">
-                            <label for="warehouse_id" class="form-label">Penempatan / Gudang <span class="text-danger">*</span></label>
-                            <select class="form-select" name="warehouse_id" id="warehouse_id">
-                                <option value="">-- Pilih Gudang --</option>
-                                @foreach($warehouses as $wh)
-                                <option value="{{ $wh->id }}">{{ $wh->name }}</option>
-                                @endforeach
-                            </select>
-                            <small class="text-muted">Wajib diisi saat status diubah ke Received.</small>
-                        </div>
+                        @if(($purchase->category ?? 'produk') === 'produk')
+                            @if($purchase->status == 'received')
+                            <div class="mb-3">
+                                <label class="form-label">Penempatan / Gudang</label>
+                                <input type="text" class="form-control" value="{{ $purchase->warehouse->name ?? '-' }}" readonly>
+                            </div>
+                            @else
+                            <div class="mb-3" id="warehouse_field">
+                                <label for="warehouse_id" class="form-label">Penempatan / Gudang <span class="text-danger">*</span></label>
+                                <select class="form-select" name="warehouse_id" id="warehouse_id">
+                                    <option value="">-- Pilih Gudang --</option>
+                                    @foreach($warehouses as $wh)
+                                    <option value="{{ $wh->id }}">{{ $wh->name }}</option>
+                                    @endforeach
+                                </select>
+                                <small class="text-muted">Wajib diisi saat status diubah ke Received.</small>
+                            </div>
+                            @endif
                         @endif
                         <div class="d-grid gap-2">
                             <button type="submit" data-submit-protect="true" class="btn btn-primary" {{ $purchase->status == 'received' ? 'disabled' : '' }}>
@@ -130,6 +136,7 @@
             var warehouseSelect = document.getElementById('warehouse_id');
 
             function toggleWarehouseField() {
+                if (!warehouseField || !warehouseSelect) return;
                 var isReceived = statusSelect.value === 'received';
                 warehouseField.style.display = isReceived ? '' : 'none';
                 warehouseSelect.required = isReceived;

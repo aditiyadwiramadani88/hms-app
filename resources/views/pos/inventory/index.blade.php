@@ -43,6 +43,14 @@
                             <input type="text" name="search" class="form-control" placeholder="Search item..." value="{{ request('search') }}">
                         </div>
                         <div class="col-md-3">
+                            <select name="item_type" class="form-select">
+                                <option value="">Semua Tipe Barang</option>
+                                <option value="produk" {{ request('item_type') === 'produk' ? 'selected' : '' }}>Produk</option>
+                                <option value="ops" {{ request('item_type') === 'ops' ? 'selected' : '' }}>Ops</option>
+                                <option value="ops_gudang" {{ request('item_type') === 'ops_gudang' ? 'selected' : '' }}>Barang Ops (Ops Gudang)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
                             <select name="category" class="form-select">
                                 <option value="">All Categories</option>
                                 @foreach($categories as $cat)
@@ -61,6 +69,7 @@
                                 <thead class="table-light">
                                     <tr>
                                         <th>Name</th>
+                                        <th>Tipe</th>
                                         <th>Category</th>
                                         <th>Stock</th>
                                         <th>Etalase & Gudang</th>
@@ -76,6 +85,15 @@
                                     @forelse($inventories ?? [] as $item)
                                     <tr>
                                         <td>{{ $item->name }}</td>
+                                        <td>
+                                            @if(($item->item_type ?? 'produk') === 'ops')
+                                                <span class="badge bg-warning-subtle text-warning border border-warning-subtle">Ops</span>
+                                            @elseif(($item->item_type ?? 'produk') === 'ops_gudang')
+                                                <span class="badge bg-info-subtle text-info border border-info-subtle">Barang Ops</span>
+                                            @else
+                                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Produk</span>
+                                            @endif
+                                        </td>
                                         <td>{{ $item->inventoryCategory->name ?? '-' }}</td>
                                         <td>
                                             <span class="{{ $item->stock <= $item->min_stock ? 'text-danger fw-bold' : '' }}">
@@ -83,23 +101,29 @@
                                             </span>
                                         </td>
                                         <td>
-                                            @php
-                                                $hasStocks = $item->warehouseStocks->isNotEmpty();
-                                            @endphp
-                                            @if($hasStocks)
-                                                @foreach($item->warehouseStocks as $ws)
-                                                    <span class="badge {{ $ws->warehouse?->type === 'display' ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-light text-dark border' }} me-1 mb-1">
-                                                        {{ $ws->warehouse->name ?? '?' }}: {{ $ws->stock }}
+                                            @if(($item->item_type ?? 'produk') === 'produk')
+                                                @php
+                                                    $hasStocks = $item->warehouseStocks->isNotEmpty();
+                                                @endphp
+                                                @if($hasStocks)
+                                                    @foreach($item->warehouseStocks as $ws)
+                                                        <span class="badge {{ $ws->warehouse?->type === 'display' ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-light text-dark border' }} me-1 mb-1">
+                                                            {{ $ws->warehouse->name ?? '?' }}: {{ $ws->stock }}
+                                                        </span>
+                                                    @endforeach
+                                                @else
+                                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1 mb-1">
+                                                        ETALASE: {{ $item->stock }}
                                                     </span>
-                                                @endforeach
+                                                @endif
+                                                <button type="button" class="btn btn-sm btn-soft-primary ms-1" data-bs-toggle="modal" data-bs-target="#quickTransferModal{{ $item->id }}" title="Mutasi Stok (Etalase ⇄ Gudang)">
+                                                    <i class="ri-arrow-left-right-line"></i> Mutasi
+                                                </button>
+                                            @elseif($item->item_type === 'ops')
+                                                <a href="{{ route('ops.items.index') }}" class="btn btn-sm btn-soft-warning">Kelola di Barang Ops</a>
                                             @else
-                                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1 mb-1">
-                                                    ETALASE: {{ $item->stock }}
-                                                </span>
+                                                <a href="{{ route('ops.cleaning.index') }}" class="btn btn-sm btn-soft-info">Kelola di Gudang Kebersihan</a>
                                             @endif
-                                            <button type="button" class="btn btn-sm btn-soft-primary ms-1" data-bs-toggle="modal" data-bs-target="#quickTransferModal{{ $item->id }}" title="Mutasi Stok (Etalase ⇄ Gudang)">
-                                                <i class="ri-arrow-left-right-line"></i> Mutasi
-                                            </button>
                                         </td>
                                         <td>{{ $item->min_stock }}</td>
                                         <td>{{ $item->unit }}</td>
@@ -123,13 +147,13 @@
                                     </tr>
                                     @empty
                                     <tr>
-                                        <td colspan="9" class="text-center text-muted py-4">No inventory items found.</td>
+                                        <td colspan="11" class="text-center text-muted py-4">No inventory items found.</td>
                                     </tr>
                                     @endforelse
                                 </tbody>
                                 <tfoot class="table-light fw-bold">
                                     <tr>
-                                        <td colspan="2" class="text-end">Total ({{ $totals->count }} items)</td>
+                                        <td colspan="3" class="text-end">Total ({{ $totals->count }} items)</td>
                                         <td>{{ $totals->stock }}</td>
                                         <td></td>
                                         <td>{{ $totals->min_stock }}</td>

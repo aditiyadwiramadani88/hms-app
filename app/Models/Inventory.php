@@ -10,10 +10,23 @@ class Inventory extends Model
 {
     use BelongsToHotel;
 
+    public const TYPE_PRODUK = 'produk';
+    public const TYPE_OPS = 'ops';
+    public const TYPE_OPS_GUDANG = 'ops_gudang';
+
+    public const ITEM_TYPE_LABELS = [
+        self::TYPE_PRODUK => 'Produk',
+        self::TYPE_OPS => 'Ops',
+        self::TYPE_OPS_GUDANG => 'Barang Ops (Ops Gudang)',
+    ];
+
     protected $fillable = [
+        'hotel_id',
         'name',
         'image',
         'category_id',
+        'item_type',
+        'category',
         'stock',
         'min_stock',
         'unit',
@@ -42,6 +55,45 @@ class Inventory extends Model
     public function scopeLowStock(Builder $query): Builder
     {
         return $query->whereColumn('stock', '<=', 'min_stock');
+    }
+
+    public function scopeProdukOnly(Builder $query): Builder
+    {
+        return $query->where(function (Builder $q) {
+            $q->where('item_type', self::TYPE_PRODUK)->orWhereNull('item_type');
+        });
+    }
+
+    public function scopeOpsOnly(Builder $query): Builder
+    {
+        return $query->where('item_type', self::TYPE_OPS);
+    }
+
+    public function scopeOpsGudangOnly(Builder $query): Builder
+    {
+        return $query->where('item_type', self::TYPE_OPS_GUDANG);
+    }
+
+    public function scopeOfType(Builder $query, ?string $type): Builder
+    {
+        if (!$type) {
+            return $query;
+        }
+        if ($type === self::TYPE_PRODUK) {
+            return $query->produkOnly();
+        }
+
+        return $query->where('item_type', $type);
+    }
+
+    public function itemTypeLabel(): string
+    {
+        return self::ITEM_TYPE_LABELS[$this->item_type ?? self::TYPE_PRODUK] ?? 'Produk';
+    }
+
+    public function mutations()
+    {
+        return $this->hasMany(InventoryMutation::class);
     }
 
     /**

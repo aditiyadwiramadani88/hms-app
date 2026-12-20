@@ -51,14 +51,24 @@
                             <label class="form-label">Name</label>
                             <input type="text" name="name" class="form-control" value="{{ $inventory->name }}" required>
                         </div>
-                        <div class="mb-3">
-                            <label class="form-label">Category</label>
-                            <select name="category_id" class="form-select" required>
-                                <option value="">Select Category</option>
-                                @foreach($categories as $cat)
-                                <option value="{{ $cat->id }}" {{ $inventory->category_id == $cat->id ? 'selected' : '' }}>{{ $cat->name }}</option>
-                                @endforeach
-                            </select>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Tipe Barang <span class="text-danger">*</span></label>
+                                <select name="item_type" id="item_type" class="form-select" required onchange="toggleItemTypeFields()">
+                                    <option value="produk" {{ old('item_type', $inventory->item_type ?? 'produk') === 'produk' ? 'selected' : '' }}>Produk (POS / Jualan)</option>
+                                    <option value="ops" {{ old('item_type', $inventory->item_type) === 'ops' ? 'selected' : '' }}>Ops (Operasional Harian)</option>
+                                    <option value="ops_gudang" {{ old('item_type', $inventory->item_type) === 'ops_gudang' ? 'selected' : '' }}>Barang Ops (Gudang Alat Kebersihan)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Category</label>
+                                <select name="category_id" id="category_id" class="form-select">
+                                    <option value="">-- Tanpa Kategori --</option>
+                                    @foreach($categories as $cat)
+                                    <option value="{{ $cat->id }}" {{ $inventory->category_id == $cat->id ? 'selected' : '' }}>{{ $cat->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
                         </div>
                         <div class="row">
                             <div class="col-md-6 mb-3">
@@ -79,9 +89,9 @@
                                 <label class="form-label">Harga Beli (Rp)</label>
                                 <input type="number" name="purchase_price" class="form-control" min="0" step="100" value="{{ $inventory->purchase_price }}" required>
                             </div>
-                            <div class="col-md-3 mb-3">
+                            <div class="col-md-3 mb-3" id="selling_price_col">
                                 <label class="form-label">Harga Jual (Rp)</label>
-                                <input type="number" name="price_per_unit" class="form-control" min="0" step="100" value="{{ $inventory->price_per_unit }}" required>
+                                <input type="number" name="price_per_unit" id="price_per_unit" class="form-control" min="0" step="100" value="{{ $inventory->price_per_unit }}">
                             </div>
                         </div>
                         <div class="mb-3">
@@ -118,6 +128,15 @@
 @section('script')
     <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
     <script>
+        function toggleItemTypeFields() {
+            const isProduk = document.getElementById('item_type').value === 'produk';
+            const sellingCol = document.getElementById('selling_price_col');
+            const sellingInput = document.getElementById('price_per_unit');
+            sellingCol.style.display = isProduk ? '' : 'none';
+            sellingInput.required = isProduk;
+        }
+        document.addEventListener('DOMContentLoaded', toggleItemTypeFields);
+
         function toggleDepositAmount() {
             const isChecked = document.getElementById('is_refundable').checked;
             document.getElementById('deposit_amount_container').style.display = isChecked ? 'block' : 'none';

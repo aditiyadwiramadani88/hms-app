@@ -15,9 +15,17 @@ class InventoryMutation extends Model
         'user_id',
         'type',
         'quantity',
+        'stock_before',
+        'stock_after',
         'reference_type',
         'reference_id',
         'notes',
+    ];
+
+    protected $casts = [
+        'quantity' => 'integer',
+        'stock_before' => 'integer',
+        'stock_after' => 'integer',
     ];
 
     public function inventory()

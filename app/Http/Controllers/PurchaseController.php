@@ -6,6 +6,7 @@ use App\Models\Purchase;
 use App\Models\PurchaseItem;
 use App\Models\Supplier;
 use App\Models\Inventory;
+use App\Models\InventoryCategory;
 use App\Models\InventoryMutation;
 use App\Models\InventoryWarehouseStock;
 use App\Models\Warehouse;
@@ -22,9 +23,14 @@ class PurchaseController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
-        $purchases = Purchase::with('supplier')->latest()->paginate(10);
+        $purchases = Purchase::with('supplier')
+            ->when($request->filled('category'), fn ($q) => $q->where('category', $request->category))
+            ->latest()
+            ->paginate(10)
+            ->withQueryString();
+
         return view('purchases.index', compact('purchases'));
     }
 
@@ -35,7 +41,9 @@ class PurchaseController extends Controller
     {
         $suppliers = Supplier::orderBy('name')->get();
         $warehouses = Warehouse::where('hotel_id', active_hotel_id())->where('is_active', true)->orderBy('name')->get();
-        return view('purchases.create', compact('suppliers', 'warehouses'));
+        $inventoryCategories = InventoryCategory::where('is_active', true)->orderBy('name')->get();
+
+        return view('purchases.create', compact('suppliers', 'warehouses', 'inventoryCategories'));
     }
 
     /**
@@ -43,11 +51,15 @@ class PurchaseController extends Controller
      */
     public function store(Request $request)
     {
+        $category = $request->input('category', Purchase::CATEGORY_PRODUK);
+        $requireWarehouse = $request->input('status') === 'received' && $category === Purchase::CATEGORY_PRODUK;
+
         $validated = $request->validate([
-            'supplier_id' => 'required|exists:suppliers,id',
+            'supplier_id' => 'nullable|exists:suppliers,id',
+            'category' => 'required|in:produk,ops,ops_gudang',
             'purchase_date' => 'required|date',
             'status' => 'required|in:draft,received',
-            'warehouse_id' => 'required_if:status,received|nullable|exists:warehouses,id',
+            'warehouse_id' => ($requireWarehouse ? 'required' : 'nullable') . '|exists:warehouses,id',
             'items' => 'required|array|min:1',
             'items.*.inventory_id' => 'required|exists:inventories,id',
             'items.*.quantity' => 'required|numeric|min:1',
@@ -70,11 +82,12 @@ class PurchaseController extends Controller
 
             $purchase = Purchase::create([
                 'hotel_id' => active_hotel_id() ?: 1,
-                'supplier_id' => $validated['supplier_id'],
+                'supplier_id' => !empty($validated['supplier_id']) ? $validated['supplier_id'] : null,
+                'category' => $validated['category'],
                 'user_id' => Auth::id(),
                 'purchase_date' => $validated['purchase_date'],
                 'status' => $validated['status'],
-                'warehouse_id' => $validated['warehouse_id'] ?? null,
+                'warehouse_id' => $validated['category'] === Purchase::CATEGORY_PRODUK ? ($validated['warehouse_id'] ?? null) : null,
                 'total_amount' => $totalAmount,
                 'purchase_number' => 'PO-' . date('Ymd') . '-' . Str::upper(Str::random(4)),
             ]);
@@ -105,22 +118,32 @@ class PurchaseController extends Controller
                 if ($purchase->status == 'received') {
                     $inventory = Inventory::find($itemData['inventory_id']);
                     if ($inventory) {
-                        $inventory->stock += $qty;
+                        $stockBefore = (int) $inventory->stock;
+                        $inventory->stock = $stockBefore + (int) round($qty);
                         $inventory->purchase_price = $unitPrice;
                         $inventory->save();
 
-                        $warehouseStock = InventoryWarehouseStock::firstOrCreate(
-                            ['inventory_id' => $inventory->id, 'warehouse_id' => $purchase->warehouse_id],
-                            ['stock' => 0]
-                        );
-                        $warehouseStock->increment('stock', $qty);
+                        if ($purchase->category === Purchase::CATEGORY_PRODUK && $purchase->warehouse_id) {
+                            $warehouseStock = InventoryWarehouseStock::firstOrCreate(
+                                ['inventory_id' => $inventory->id, 'warehouse_id' => $purchase->warehouse_id],
+                                ['stock' => 0]
+                            );
+                            $warehouseStock->increment('stock', $qty);
+                        }
+
+                        $destLabel = $purchase->category === Purchase::CATEGORY_PRODUK
+                            ? ($purchase->warehouse->name ?? 'Gudang')
+                            : $purchase->categoryLabel();
 
                         InventoryMutation::create([
+                            'hotel_id' => $purchase->hotel_id,
                             'inventory_id' => $inventory->id,
                             'user_id' => Auth::id(),
                             'type' => 'in',
-                            'quantity' => $qty,
-                            'notes' => 'From Purchase Order #' . $purchase->purchase_number . ' -> ' . ($purchase->warehouse->name ?? 'Gudang'),
+                            'quantity' => (int) round($qty),
+                            'stock_before' => $stockBefore,
+                            'stock_after' => (int) $inventory->stock,
+                            'notes' => 'From Purchase Order #' . $purchase->purchase_number . ' -> ' . $destLabel,
                             'reference_type' => Purchase::class,
                             'reference_id' => $purchase->id,
                         ]);
@@ -166,12 +189,12 @@ class PurchaseController extends Controller
      */
     public function update(Request $request, Purchase $purchase)
     {
+        $isProduk = ($purchase->category ?? Purchase::CATEGORY_PRODUK) === Purchase::CATEGORY_PRODUK;
+        $requireWarehouse = $isProduk && $request->input('status') === 'received';
+
         $request->validate([
             'status' => 'required|in:draft,received',
-            // Penempatan/gudang wajib diisi saat menerima barang, supaya stok
-            // yang masuk juga tercermin di breakdown per-gudang (bukan cuma
-            // total stok hotel), konsisten dgn WarehouseTransferController.
-            'warehouse_id' => 'required_if:status,received|nullable|exists:warehouses,id',
+            'warehouse_id' => ($requireWarehouse ? 'required' : 'nullable') . '|exists:warehouses,id',
         ]);
 
         $oldStatus = $purchase->status;
@@ -182,31 +205,40 @@ class PurchaseController extends Controller
 
             $purchase->update([
                 'status' => $newStatus,
-                'warehouse_id' => $newStatus === 'received' ? $request->warehouse_id : $purchase->warehouse_id,
+                'warehouse_id' => ($newStatus === 'received' && $isProduk) ? $request->warehouse_id : $purchase->warehouse_id,
             ]);
 
-            // When changing to 'received', add to inventory + the chosen warehouse's stock
+            // When changing to 'received', add to inventory (+ chosen warehouse for produk)
             if ($newStatus === 'received' && $oldStatus !== 'received') {
                 $purchase->load('items');
                 foreach ($purchase->items as $item) {
                     $inventory = Inventory::find($item->inventory_id);
                     if ($inventory) {
-                        $inventory->stock += $item->quantity;
+                        $stockBefore = (int) $inventory->stock;
+                        $qty = (int) round($item->quantity);
+                        $inventory->stock = $stockBefore + $qty;
                         $inventory->purchase_price = $item->price;
                         $inventory->save();
 
-                        $warehouseStock = InventoryWarehouseStock::firstOrCreate(
-                            ['inventory_id' => $inventory->id, 'warehouse_id' => $purchase->warehouse_id],
-                            ['stock' => 0]
-                        );
-                        $warehouseStock->increment('stock', $item->quantity);
+                        if ($isProduk && $purchase->warehouse_id) {
+                            $warehouseStock = InventoryWarehouseStock::firstOrCreate(
+                                ['inventory_id' => $inventory->id, 'warehouse_id' => $purchase->warehouse_id],
+                                ['stock' => 0]
+                            );
+                            $warehouseStock->increment('stock', $qty);
+                        }
+
+                        $destLabel = $isProduk ? ($purchase->warehouse->name ?? 'Gudang') : $purchase->categoryLabel();
 
                         InventoryMutation::create([
+                            'hotel_id' => $purchase->hotel_id,
                             'inventory_id' => $inventory->id,
                             'user_id' => Auth::id(),
                             'type' => 'in',
-                            'quantity' => $item->quantity,
-                            'notes' => 'Received - PO #' . $purchase->purchase_number . ' -> ' . ($purchase->warehouse->name ?? 'Gudang'),
+                            'quantity' => $qty,
+                            'stock_before' => $stockBefore,
+                            'stock_after' => (int) $inventory->stock,
+                            'notes' => 'Received - PO #' . $purchase->purchase_number . ' -> ' . $destLabel,
                             'reference_type' => Purchase::class,
                             'reference_id' => $purchase->id,
                         ]);
@@ -214,27 +246,32 @@ class PurchaseController extends Controller
                 }
             }
 
-            // When changing away from 'received', remove from inventory + the warehouse it was placed in
+            // When changing away from 'received', remove from inventory (+ warehouse if produk)
             if ($newStatus !== 'received' && $oldStatus === 'received') {
                 $purchase->load('items');
                 foreach ($purchase->items as $item) {
                     $inventory = Inventory::find($item->inventory_id);
                     if ($inventory) {
-                        $inventory->stock = max(0, $inventory->stock - $item->quantity);
+                        $stockBefore = (int) $inventory->stock;
+                        $qty = (int) round($item->quantity);
+                        $inventory->stock = max(0, $stockBefore - $qty);
                         $inventory->save();
 
                         if ($purchase->warehouse_id) {
                             $warehouseStock = InventoryWarehouseStock::where('inventory_id', $inventory->id)
                                 ->where('warehouse_id', $purchase->warehouse_id)
                                 ->first();
-                            $warehouseStock?->decrement('stock', min($item->quantity, $warehouseStock->stock));
+                            $warehouseStock?->decrement('stock', min($qty, $warehouseStock->stock));
                         }
 
                         InventoryMutation::create([
+                            'hotel_id' => $purchase->hotel_id,
                             'inventory_id' => $inventory->id,
                             'user_id' => Auth::id(),
                             'type' => 'out',
-                            'quantity' => $item->quantity,
+                            'quantity' => $qty,
+                            'stock_before' => $stockBefore,
+                            'stock_after' => (int) $inventory->stock,
                             'notes' => 'Reverted - PO #' . $purchase->purchase_number,
                             'reference_type' => Purchase::class,
                             'reference_id' => $purchase->id,
@@ -269,17 +306,30 @@ class PurchaseController extends Controller
                 foreach ($purchase->items as $item) {
                     $inventory = Inventory::find($item->inventory_id);
                     if ($inventory) {
-                        $revertQty = min($item->quantity, $inventory->stock);
-                        $inventory->stock = max(0, $inventory->stock - $item->quantity);
+                        $stockBefore = (int) $inventory->stock;
+                        $qty = (int) round($item->quantity);
+                        $revertQty = min($qty, $stockBefore);
+                        $inventory->stock = max(0, $stockBefore - $qty);
                         $inventory->save();
+
+                        if ($purchase->warehouse_id && $revertQty > 0) {
+                            $warehouseStock = InventoryWarehouseStock::where('inventory_id', $inventory->id)
+                                ->where('warehouse_id', $purchase->warehouse_id)
+                                ->first();
+                            $warehouseStock?->decrement('stock', min($revertQty, $warehouseStock->stock));
+                        }
 
                         if ($revertQty > 0) {
                             \App\Models\InventoryMutation::create([
-                                'hotel_id' => active_hotel_id(),
+                                'hotel_id' => $purchase->hotel_id ?: active_hotel_id(),
                                 'inventory_id' => $inventory->id,
-                                'type' => 'purchase_revert',
-                                'quantity' => -$revertQty,
-                                'reference' => 'PO Deleted: ' . ($purchase->purchase_number ?? '#' . $purchase->id),
+                                'type' => 'out',
+                                'quantity' => $revertQty,
+                                'stock_before' => $stockBefore,
+                                'stock_after' => (int) $inventory->stock,
+                                'notes' => 'PO Deleted: ' . ($purchase->purchase_number ?? '#' . $purchase->id),
+                                'reference_type' => Purchase::class,
+                                'reference_id' => $purchase->id,
                                 'user_id' => auth()->id(),
                             ]);
                         }
@@ -306,11 +356,15 @@ class PurchaseController extends Controller
     public function searchInventory(Request $request)
     {
         $term = $request->input('term', '');
+        $category = $request->input('category');
         $hotelId = active_hotel_id() ?: 1;
 
         $items = Inventory::where('is_active', true)
             ->where(function ($q) use ($hotelId) {
                 $q->where('hotel_id', $hotelId)->orWhereNull('hotel_id');
+            })
+            ->when($category && in_array($category, [Inventory::TYPE_PRODUK, Inventory::TYPE_OPS, Inventory::TYPE_OPS_GUDANG], true), function ($q) use ($category) {
+                $q->ofType($category);
             })
             ->when($term, function ($q, $term) {
                 $q->where('name', 'like', "%{$term}%");
@@ -324,6 +378,7 @@ class PurchaseController extends Controller
                     'id' => $item->id,
                     'text' => $item->name . ' (' . ($item->unit ?? 'Unit') . ')',
                     'price' => $price,
+                    'item_type' => $item->item_type ?? Inventory::TYPE_PRODUK,
                 ];
             });
 

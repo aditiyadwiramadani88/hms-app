@@ -178,7 +178,7 @@
                 @endcanany
 
                 <!-- HOUSEKEEPING -->
-                @if(auth()->user()->hasAnyRole(['Housekeeping', 'OB']) || auth()->user()->canAny(['manage housekeeping', 'housekeeping.dashboard', 'housekeeping.my-tasks']))
+                @if(auth()->user()->hasAnyRole(['Housekeeping', 'OB']) || auth()->user()->canAny(['manage housekeeping', 'housekeeping.dashboard', 'housekeeping.my-tasks', 'manage warehouse', 'manage procurement', 'manage pos']))
                 <li class="menu-title mt-2"><span><i class="ri-tools-fill me-1"></i>{{ __('translation.operations') }}</span></li>
 
                 {{-- Personal Tasks (for Housekeeping/OB role) --}}
@@ -214,6 +214,31 @@
                     </a>
                 </li>
                 @endcan
+
+                {{-- Operasional (Barang Ops & Gudang Alat Kebersihan) --}}
+                @canany(['manage housekeeping', 'manage warehouse', 'manage procurement', 'manage pos'])
+                @if(!auth()->user()->hasRole('Front Page Only'))
+                @php
+                    $isOpsInventoryRoute = request()->routeIs('ops.*');
+                @endphp
+                <li class="nav-item">
+                    <a class="nav-link menu-link {{ $isOpsInventoryRoute ? 'active' : '' }}" href="#sidebarOpsInventory" data-bs-toggle="collapse" role="button" aria-expanded="{{ $isOpsInventoryRoute ? 'true' : 'false' }}" aria-controls="sidebarOpsInventory">
+                        <i class="ri-stack-line"></i> <span>Operasional (Ops)</span>
+                        <span class="menu-arrow"></span>
+                    </a>
+                    <div class="collapse menu-dropdown {{ $isOpsInventoryRoute ? 'show' : '' }}" id="sidebarOpsInventory">
+                        <ul class="nav nav-sm flex-column">
+                            <li class="nav-item">
+                                <a href="{{ route('ops.items.index') }}" class="nav-link {{ request()->routeIs('ops.items.*') ? 'active' : '' }}">Barang Ops</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="{{ route('ops.cleaning.index') }}" class="nav-link {{ request()->routeIs('ops.cleaning.*') ? 'active' : '' }}">Gudang Alat Kebersihan</a>
+                            </li>
+                        </ul>
+                    </div>
+                </li>
+                @endif
+                @endcanany
 
                 @endif
 

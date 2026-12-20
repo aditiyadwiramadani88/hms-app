@@ -16,7 +16,7 @@ class InventoryController extends Controller
     public function index(Request $request)
     {
         $query = Inventory::with(['inventoryCategory:id,name', 'warehouseStocks.warehouse:id,name,type'])
-            ->select('id', 'name', 'category_id', 'stock', 'min_stock', 'unit', 'price_per_unit', 'purchase_price', 'is_active');
+            ->select('id', 'name', 'category_id', 'item_type', 'stock', 'min_stock', 'unit', 'price_per_unit', 'purchase_price', 'is_active');
 
         if ($request->filled('search')) {
             $query->where('name', 'like', '%'.$request->search.'%');
@@ -26,14 +26,21 @@ class InventoryController extends Controller
             $query->where('category_id', $request->category);
         }
 
+        if ($request->filled('item_type')) {
+            $query->ofType($request->item_type);
+        }
+
         $inventories = $query->latest()->paginate(15);
         $categories = InventoryCategory::where('is_active', true)->orderBy('name')->get();
         $warehouses = \App\Models\Warehouse::where('hotel_id', active_hotel_id())->get();
 
+        $totalsBase = Inventory::where('hotel_id', active_hotel_id())
+            ->when($request->filled('item_type'), fn($q) => $q->ofType($request->item_type));
+
         $totals = (object) [
-            'stock' => Inventory::where('hotel_id', active_hotel_id())->sum('stock'),
-            'min_stock' => Inventory::where('hotel_id', active_hotel_id())->sum('min_stock'),
-            'count' => Inventory::where('hotel_id', active_hotel_id())->count(),
+            'stock' => (clone $totalsBase)->sum('stock'),
+            'min_stock' => (clone $totalsBase)->sum('min_stock'),
+            'count' => (clone $totalsBase)->count(),
         ];
 
         return view('pos.inventory.index', compact('inventories', 'categories', 'warehouses', 'totals'));
@@ -51,11 +58,13 @@ class InventoryController extends Controller
         try {
             $validated = $request->validate([
                 'name' => 'required|string|max:255',
-                'category_id' => 'required|exists:inventory_categories,id',
+                'item_type' => 'nullable|in:produk,ops,ops_gudang',
+                'category_id' => 'nullable|exists:inventory_categories,id',
                 'stock' => 'required|integer|min:0',
                 'min_stock' => 'required|integer|min:0',
                 'unit' => 'required|string|max:50',
-                'price_per_unit' => 'required|numeric|min:0',
+                'purchase_price' => 'nullable|numeric|min:0',
+                'price_per_unit' => 'nullable|numeric|min:0',
                 'is_active' => 'nullable',
                 'is_refundable' => 'nullable',
                 'deposit_amount' => 'nullable|numeric|min:0',
@@ -63,6 +72,11 @@ class InventoryController extends Controller
             ]);
 
             return \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $request) {
+                $itemType = $validated['item_type'] ?? Inventory::TYPE_PRODUK;
+                $validated['item_type'] = $itemType;
+                $validated['category'] = $itemType === Inventory::TYPE_PRODUK ? 'amenity' : 'supply';
+                $validated['purchase_price'] = $validated['purchase_price'] ?? 0;
+                $validated['price_per_unit'] = $validated['price_per_unit'] ?? 0;
                 $validated['is_active'] = $request->has('is_active');
                 $validated['is_refundable'] = $request->has('is_refundable');
                 $validated['deposit_amount'] = $validated['deposit_amount'] ?: 0;
@@ -86,16 +100,20 @@ class InventoryController extends Controller
                         'user_id' => Auth::id(),
                         'type' => 'in',
                         'quantity' => $validated['stock'],
+                        'stock_before' => 0,
+                        'stock_after' => (int) $validated['stock'],
                         'notes' => 'Initial stock',
                     ]);
 
-                    $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', active_hotel_id())->first();
-                    if ($defaultWarehouse) {
-                        \App\Models\InventoryWarehouseStock::create([
-                            'inventory_id' => $inventory->id,
-                            'warehouse_id' => $defaultWarehouse->id,
-                            'stock' => $validated['stock'],
-                        ]);
+                    if ($itemType === Inventory::TYPE_PRODUK) {
+                        $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', active_hotel_id())->first();
+                        if ($defaultWarehouse) {
+                            \App\Models\InventoryWarehouseStock::create([
+                                'inventory_id' => $inventory->id,
+                                'warehouse_id' => $defaultWarehouse->id,
+                                'stock' => $validated['stock'],
+                            ]);
+                        }
                     }
                 }
 
@@ -134,11 +152,12 @@ class InventoryController extends Controller
         try {
             $validated = $request->validate([
                 'name' => 'required|string|max:255',
-                'category_id' => 'required|exists:inventory_categories,id',
+                'item_type' => 'nullable|in:produk,ops,ops_gudang',
+                'category_id' => 'nullable|exists:inventory_categories,id',
                 'stock' => 'required|integer|min:0',
                 'min_stock' => 'required|integer|min:0',
                 'unit' => 'required|string|max:50',
-                'price_per_unit' => 'required|numeric|min:0',
+                'price_per_unit' => 'nullable|numeric|min:0',
                 'purchase_price' => 'nullable|numeric|min:0',
                 'is_active' => 'nullable',
                 'is_refundable' => 'nullable',
@@ -149,10 +168,12 @@ class InventoryController extends Controller
             $oldStock = $inventory->stock;
             $newStock = (int)$validated['stock'];
 
+            $validated['item_type'] = $validated['item_type'] ?? ($inventory->item_type ?? Inventory::TYPE_PRODUK);
             $validated['is_active'] = $request->has('is_active');
             $validated['is_refundable'] = $request->has('is_refundable');
             $validated['deposit_amount'] = $validated['deposit_amount'] ?: 0;
             $validated['purchase_price'] = $validated['purchase_price'] ?? 0;
+            $validated['price_per_unit'] = $validated['price_per_unit'] ?? 0;
 
             // Handle image upload
             if ($request->hasFile('image')) {
@@ -175,17 +196,21 @@ class InventoryController extends Controller
                     'user_id' => Auth::id(),
                     'type' => $diff > 0 ? 'in' : 'out',
                     'quantity' => abs($diff),
+                    'stock_before' => $oldStock,
+                    'stock_after' => $newStock,
                     'notes' => 'Stock adjustment via edit',
                 ]);
 
-                $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', $inventory->hotel_id)->first();
-                if ($defaultWarehouse) {
-                    $stockObj = \App\Models\InventoryWarehouseStock::firstOrCreate([
-                        'inventory_id' => $inventory->id,
-                        'warehouse_id' => $defaultWarehouse->id,
-                    ], ['stock' => 0]);
-                    
-                    $stockObj->increment('stock', $diff);
+                if ($inventory->item_type === Inventory::TYPE_PRODUK) {
+                    $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', $inventory->hotel_id)->first();
+                    if ($defaultWarehouse) {
+                        $stockObj = \App\Models\InventoryWarehouseStock::firstOrCreate([
+                            'inventory_id' => $inventory->id,
+                            'warehouse_id' => $defaultWarehouse->id,
+                        ], ['stock' => 0]);
+                        
+                        $stockObj->increment('stock', $diff);
+                    }
                 }
             }
 
@@ -208,6 +233,62 @@ class InventoryController extends Controller
             if ($this->isAjaxRequest()) return $this->ajaxError($e->getMessage());
             return redirect()->back()->with('error', $e->getMessage());
         }
+    }
+
+    /**
+     * Quick-create an inventory item via AJAX (used by Purchase Order popup modal).
+     * Initial stock starts at 0 because stock is added when the Purchase is received.
+     */
+    public function quickStore(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'item_type' => 'required|in:produk,ops,ops_gudang',
+            'category_id' => 'nullable|exists:inventory_categories,id',
+            'unit' => 'nullable|string|max:50',
+            'purchase_price' => 'nullable|numeric|min:0',
+            'price_per_unit' => 'nullable|numeric|min:0',
+            'min_stock' => 'nullable|integer|min:0',
+        ]);
+
+        $hotelId = active_hotel_id() ?: 1;
+        $itemType = $validated['item_type'];
+        $unit = trim((string) ($validated['unit'] ?? '')) ?: 'pcs';
+        $purchasePrice = (float) ($validated['purchase_price'] ?? 0);
+        $sellingPrice = $itemType === Inventory::TYPE_PRODUK ? (float) ($validated['price_per_unit'] ?? 0) : 0;
+
+        $inventory = Inventory::create([
+            'hotel_id' => $hotelId,
+            'name' => trim($validated['name']),
+            'item_type' => $itemType,
+            'category_id' => $validated['category_id'] ?? null,
+            'category' => $itemType === Inventory::TYPE_PRODUK ? 'amenity' : 'supply',
+            'stock' => 0,
+            'min_stock' => (int) ($validated['min_stock'] ?? 0),
+            'unit' => $unit,
+            'purchase_price' => $purchasePrice,
+            'price_per_unit' => $sellingPrice,
+            'is_active' => true,
+            'is_refundable' => false,
+            'deposit_amount' => 0,
+        ]);
+
+        $displayPrice = $purchasePrice > 0 ? $purchasePrice : $sellingPrice;
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Barang berhasil ditambahkan.',
+            'item' => [
+                'id' => $inventory->id,
+                'name' => $inventory->name,
+                'text' => $inventory->name . ' (' . $inventory->unit . ')',
+                'price' => $displayPrice,
+                'purchase_price' => $purchasePrice,
+                'price_per_unit' => $sellingPrice,
+                'unit' => $inventory->unit,
+                'item_type' => $inventory->item_type,
+            ],
+        ], 201);
     }
 
     public function mutation(Request $request, Inventory $inventory)

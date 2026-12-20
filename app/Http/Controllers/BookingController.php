@@ -870,6 +870,7 @@ class BookingController extends Controller
         )
             ->where("is_active", true)
             ->where("price_per_unit", ">", 0)
+            ->produkOnly()
             ->rentalOnly()
             ->orderBy("name")
             ->get();
@@ -880,6 +881,7 @@ class BookingController extends Controller
         )
             ->where("is_active", true)
             ->where("price_per_unit", ">", 0)
+            ->produkOnly()
             ->excludeRental()
             ->orderBy("name")
             ->get();

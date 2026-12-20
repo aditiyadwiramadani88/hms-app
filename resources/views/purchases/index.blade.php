@@ -32,7 +32,15 @@
                             <h5 class="card-title mb-0"><i class="ri-shopping-cart-2-line me-2 text-primary"></i>Purchase Orders</h5>
                         </div>
                         <div class="col-sm-auto">
-                            <div class="d-flex gap-1 flex-wrap">
+                            <div class="d-flex gap-2 flex-wrap align-items-center">
+                                <form method="GET" action="{{ route('purchases.index') }}" class="d-flex gap-2 align-items-center">
+                                    <select name="category" class="form-select form-select-sm" onchange="this.form.submit()">
+                                        <option value="">Semua Kategori</option>
+                                        <option value="produk" {{ request('category') === 'produk' ? 'selected' : '' }}>Produk</option>
+                                        <option value="ops" {{ request('category') === 'ops' ? 'selected' : '' }}>Ops</option>
+                                        <option value="ops_gudang" {{ request('category') === 'ops_gudang' ? 'selected' : '' }}>Ops Gudang</option>
+                                    </select>
+                                </form>
                                 <a href="{{ route('purchases.create') }}" class="btn btn-success">
                                     <i class="ri-add-line align-bottom me-1"></i> Create Purchase Order
                                 </a>
@@ -48,6 +56,7 @@
                                 <tr>
                                     <th scope="col" style="width: 50px;">#</th>
                                     <th class="sort text-uppercase" data-sort="supplier">Supplier</th>
+                                    <th class="sort text-uppercase">Kategori</th>
                                     <th class="sort text-uppercase" data-sort="purchase_date">Date</th>
                                     <th class="sort text-uppercase" data-sort="total">Total Amount</th>
                                     <th class="sort text-uppercase" data-sort="status">Status</th>
@@ -60,8 +69,18 @@
                                     <th scope="row">{{ $loop->iteration }}</th>
                                     <td>
                                         <a href="{{ route('purchases.show', $purchase->id) }}" class="text-primary fw-medium">
-                                            {{ $purchase->supplier->name ?? 'N/A' }}
+                                            {{ $purchase->supplier->name ?? 'Tanpa Supplier' }}
                                         </a>
+                                    </td>
+                                    <td>
+                                        @php $cat = $purchase->category ?? 'produk'; @endphp
+                                        @if($cat === 'ops')
+                                            <span class="badge bg-warning-subtle text-warning border border-warning-subtle">Ops</span>
+                                        @elseif($cat === 'ops_gudang')
+                                            <span class="badge bg-info-subtle text-info border border-info-subtle">Ops Gudang</span>
+                                        @else
+                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Produk</span>
+                                        @endif
                                     </td>
                                     <td>{{ \Carbon\Carbon::parse($purchase->purchase_date)->format('d M Y') }}</td>
                                     <td class="fw-medium">@money($purchase->total_amount)</td>
@@ -88,7 +107,7 @@
                                             </li>
                                             @can('delete transactions')
                                             <li class="list-inline-item" data-bs-toggle="tooltip" data-bs-placement="top" title="Delete">
-                                                <a href="javascript:void(0);" class="text-danger d-inline-block" onclick="confirmDelete({{ $purchase->id }}, '{{ addslashes($purchase->supplier->name ?? 'Order #' . $purchase->id) }}')">
+                                                <a href="javascript:void(0);" class="text-danger d-inline-block" onclick="confirmDelete({{ $purchase->id }}, '{{ addslashes($purchase->supplier->name ?? 'Order #' . $purchase->purchase_number) }}')">
                                                     <i class="ri-delete-bin-5-fill fs-16"></i>
                                                 </a>
                                             </li>
