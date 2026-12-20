@@ -211,27 +211,19 @@ class ReportService
         }
         $posRevenue = $posRevenueQuery->get()->pluck(null, 'payment_method');
 
-        // Expenses (Purchases)
-        $purchaseExpenseQuery = \App\Models\Purchase::whereBetween('purchase_date', [$startDate, $endDate])
-            ->where('status', 'received');
-        if ($hotelId) {
-            $purchaseExpenseQuery->where('hotel_id', $hotelId);
-        }
-        $purchaseExpenses = $purchaseExpenseQuery->sum('total_amount');
-
         // Operational expenses (Record Expense / shift report kas keluar): Transaction
-        // type=expense. These show in the daily report kas keluar but were missing from
-        // the financial report, which only counted Purchases. Purchases do NOT create an
-        // expense transaction, so summing both does not double-count.
+        // type=expense. Purchase orders & warehouse transfers are stock movements without
+        // bank/cash account movement and are intentionally excluded to avoid double-counting.
         $expenseTransactionQuery = Transaction::whereBetween('created_at', [$startDate, $endDate])
             ->where('type', 'expense')
-            ->where('status', 'success');
+            ->where('status', 'success')
+            ->nonDeposit();
         if ($hotelId) {
             $expenseTransactionQuery->where('hotel_id', $hotelId);
         }
         $operationalExpenses = $expenseTransactionQuery->sum('amount');
 
-        $totalExpenses = $purchaseExpenses + $operationalExpenses;
+        $totalExpenses = $operationalExpenses;
 
         // Direct transaction payments (Exclude markups and deposits)
         $paymentRevenueQuery = Transaction::whereBetween('created_at', [$startDate, $endDate])

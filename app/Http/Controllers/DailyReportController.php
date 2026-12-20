@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Booking;
 use App\Models\PosOrder;
-use App\Models\Purchase;
 use App\Models\Transaction;
 use App\Traits\AjaxResponse;
 use Carbon\Carbon;
@@ -221,15 +220,9 @@ class DailyReportController extends Controller
             ];
         });
 
-        // Get purchases (pengeluaran/beli) for the day
-        $purchases = [];
-        if (class_exists(\App\Models\Purchase::class)) {
-            $purchases = Purchase::where('hotel_id', $hotelId)
-                ->whereBetween('purchase_date', [$startOfDay, $endOfDay])
-                ->where('status', 'received')
-                ->orderBy('purchase_date', 'asc')
-                ->get();
-        }
+        // Note: Purchase orders & warehouse stock transfers are pure inventory movements
+        // (no cash/bank account) and must NOT appear in the daily cash report. Real cash
+        // outlays are recorded via Expense transactions (type='expense').
 
         // Get manual income for the day (use datetime comparison for cutoff consistency)
         $manualIncomes = \App\Models\IncomeTransaction::where('hotel_id', $hotelId)
@@ -322,7 +315,7 @@ class DailyReportController extends Controller
                 $posOrder = $posOrders->get($trx->reference_id);
                 if ($posOrder && $posOrder->items->isNotEmpty()) {
                     $itemLines = $posOrder->items->map(fn($item) =>
-                        $item->inventory?->name . ' x' . $item->quantity . ' @Rp' . number_format($item->unit_price, 0, ',', '.')
+                        ($item->inventory?->name ?? $item->item_name) . ' x' . $item->quantity . ' @Rp' . number_format((float) ($item->price_per_unit ?? $item->unit_price ?? 0), 0, ',', '.')
                     );
                     $keterangan .= ' [' . $itemLines->implode(', ') . ']';
                 }
@@ -382,34 +375,6 @@ class DailyReportController extends Controller
                 'bank_account' => $trx->bankAccount->name ?? '-',
                 'booking_id' => $trx->booking_id,
                 'bank_account_id' => $trx->bank_account_id,
-            ];
-        }
-
-        // Add purchases as pengeluaran
-        foreach ($purchases as $purchase) {
-            $kasKeluar = (float) $purchase->total_amount;
-            $totals['kas_keluar'] += $kasKeluar;
-            $totals['beli'] += $kasKeluar;
-
-            $rows[] = [
-                'no' => $no++,
-                'checkin' => '-',
-                'checkout' => '-',
-                'lama_stay' => '-',
-                'sumber' => '-',
-                'room_name' => '-',
-                'booking_id' => null,
-                'keterangan' => 'Pembelian: ' . ($purchase->supplier?->name ?? 'Supplier'),
-                'payment_date' => $purchase->purchase_date ? $purchase->purchase_date->format('d/m/Y') : '-',
-                'kas_masuk' => 0,
-                'kas_keluar' => $kasKeluar,
-                'beli' => $kasKeluar,
-                'jual_retur' => 0,
-                'bayar' => 0,
-                'lain' => 0,
-                'payment_method' => '-',
-                'bank_account' => '-',
-                'bank_account_id' => null,
             ];
         }
 

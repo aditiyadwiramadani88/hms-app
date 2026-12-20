@@ -21,22 +21,62 @@ class WarehouseTransferController extends Controller
     {
         $hotelId = active_hotel_id();
 
-        $transfers = WarehouseTransfer::with(['fromWarehouse', 'toWarehouse', 'items.inventory'])
-            ->whereHas('fromWarehouse', function($q) use ($hotelId) {
-                $q->where('hotel_id', $hotelId);
-            })
-            ->orWhereHas('toWarehouse', function($q) use ($hotelId) {
-                $q->where('hotel_id', $hotelId);
+        $transfers = WarehouseTransfer::with(['fromWarehouse.hotel', 'toWarehouse.hotel', 'items.inventory', 'creator'])
+            ->where(function ($query) use ($hotelId) {
+                $query->whereHas('fromWarehouse', function ($q) use ($hotelId) {
+                    $q->where('hotel_id', $hotelId);
+                })->orWhereHas('toWarehouse', function ($q) use ($hotelId) {
+                    $q->where('hotel_id', $hotelId);
+                });
             })
             ->latest()
             ->get();
 
-        $sourceWarehouses = Warehouse::where('hotel_id', $hotelId)->get();
-        $allWarehouses = Warehouse::with('hotel')->get();
-        $inventories = Inventory::where('hotel_id', $hotelId)->get();
+        $sourceWarehouses = Warehouse::where('hotel_id', $hotelId)
+            ->orderByRaw("CASE WHEN type = 'storage' THEN 0 ELSE 1 END")
+            ->orderBy('name')
+            ->get();
+
+        $allWarehouses = Warehouse::with('hotel')
+            ->orderByRaw('CASE WHEN hotel_id = ? THEN 0 ELSE 1 END', [$hotelId])
+            ->orderByRaw("CASE WHEN type = 'display' THEN 0 ELSE 1 END")
+            ->orderBy('name')
+            ->get();
+
+        $inventories = Inventory::where('hotel_id', $hotelId)
+            ->with('warehouseStocks')
+            ->orderBy('name')
+            ->get();
+
+        // Build per-warehouse available stock map so UI shows real stock in the selected source warehouse
+        $warehouseStockMap = [];
+        $primaryDisplayId = $sourceWarehouses->firstWhere('type', 'display')?->id;
+        foreach ($sourceWarehouses as $wh) {
+            $warehouseStockMap[$wh->id] = [];
+            foreach ($inventories as $inv) {
+                $stockRow = $inv->warehouseStocks->firstWhere('warehouse_id', $wh->id);
+                if ($stockRow !== null) {
+                    $qty = max(0, (int) $stockRow->stock);
+                } elseif ($inv->warehouseStocks->isEmpty() && $wh->id === $primaryDisplayId) {
+                    $qty = max(0, (int) $inv->stock);
+                } else {
+                    $qty = 0;
+                }
+                $warehouseStockMap[$wh->id][$inv->id] = $qty;
+            }
+        }
+
+        $defaultStorageWarehouse = $sourceWarehouses->firstWhere('type', 'storage');
+        $defaultDisplayWarehouse = $sourceWarehouses->firstWhere('type', 'display');
 
         return view('pos.warehouse.transfer.index', compact(
-            'transfers', 'sourceWarehouses', 'allWarehouses', 'inventories'
+            'transfers',
+            'sourceWarehouses',
+            'allWarehouses',
+            'inventories',
+            'warehouseStockMap',
+            'defaultStorageWarehouse',
+            'defaultDisplayWarehouse'
         ));
     }
 
@@ -45,16 +85,24 @@ class WarehouseTransferController extends Controller
         $request->validate([
             'from_warehouse_id' => 'required|exists:warehouses,id',
             'to_warehouse_id' => 'required|exists:warehouses,id|different:from_warehouse_id',
-            'items' => 'required|array',
+            'notes' => 'nullable|string|max:500',
+            'items' => 'required|array|min:1',
             'items.*.inventory_id' => 'required|exists:inventories,id',
             'items.*.quantity' => 'required|integer|min:1',
         ]);
+
+        // Aggregate duplicate inventory_id rows so stock validation & transfer items stay accurate
+        $aggregatedItems = [];
+        foreach ($request->items as $item) {
+            $invId = (int) $item['inventory_id'];
+            $aggregatedItems[$invId] = ($aggregatedItems[$invId] ?? 0) + (int) $item['quantity'];
+        }
 
         DB::beginTransaction();
         try {
             $fromWarehouse = Warehouse::findOrFail($request->from_warehouse_id);
             $targetWarehouse = Warehouse::findOrFail($request->to_warehouse_id);
-            $isCrossBranch = $targetWarehouse->hotel_id !== active_hotel_id();
+            $isCrossBranch = $targetWarehouse->hotel_id !== $fromWarehouse->hotel_id;
 
             $transfer = WarehouseTransfer::create([
                 'from_warehouse_id' => $request->from_warehouse_id,
@@ -65,8 +113,8 @@ class WarehouseTransferController extends Controller
                 'notes' => $request->notes,
             ]);
 
-            foreach ($request->items as $item) {
-                $inventory = Inventory::findOrFail($item['inventory_id']);
+            foreach ($aggregatedItems as $inventoryId => $quantity) {
+                $inventory = Inventory::findOrFail($inventoryId);
 
                 $sourceStock = InventoryWarehouseStock::where('inventory_id', $inventory->id)
                     ->where('warehouse_id', $request->from_warehouse_id)
@@ -74,27 +122,32 @@ class WarehouseTransferController extends Controller
                     ->first();
 
                 if (!$sourceStock) {
+                    $hasAnyWarehouseStock = InventoryWarehouseStock::where('inventory_id', $inventory->id)->exists();
+                    $initialStock = (!$hasAnyWarehouseStock && $fromWarehouse->type === 'display')
+                        ? max(0, (int) $inventory->stock)
+                        : 0;
+
                     $sourceStock = InventoryWarehouseStock::create([
                         'inventory_id' => $inventory->id,
                         'warehouse_id' => $request->from_warehouse_id,
-                        'stock' => max(0, (int) $inventory->stock),
+                        'stock' => $initialStock,
                     ]);
                 }
 
-                if ($sourceStock->stock < $item['quantity']) {
+                if ($sourceStock->stock < $quantity) {
                     throw new \Exception("Stok {$inventory->name} tidak mencukupi di {$fromWarehouse->name}. Tersedia: {$sourceStock->stock}");
                 }
 
-                $sourceStock->decrement('stock', $item['quantity']);
+                $sourceStock->decrement('stock', $quantity);
 
                 if ($isCrossBranch) {
-                    $inventory->decrement('stock', $item['quantity']);
+                    $inventory->decrement('stock', $quantity);
                 }
 
                 WarehouseTransferItem::create([
                     'warehouse_transfer_id' => $transfer->id,
                     'inventory_id' => $inventory->id,
-                    'quantity' => $item['quantity']
+                    'quantity' => $quantity,
                 ]);
 
                 $targetInventoryId = $inventory->id;
@@ -122,10 +175,10 @@ class WarehouseTransferController extends Controller
                     ['stock' => 0]
                 );
 
-                $targetStock->increment('stock', $item['quantity']);
+                $targetStock->increment('stock', $quantity);
 
                 if ($isCrossBranch) {
-                    $targetInventory->increment('stock', $item['quantity']);
+                    $targetInventory->increment('stock', $quantity);
                 }
 
                 // Log into InventoryMutation so mutation history tracks this transfer
@@ -134,7 +187,7 @@ class WarehouseTransferController extends Controller
                     'inventory_id' => $inventory->id,
                     'user_id' => Auth::id() ?? auth()->id(),
                     'type' => 'transfer',
-                    'quantity' => $item['quantity'],
+                    'quantity' => $quantity,
                     'notes' => "Mutasi dari {$fromWarehouse->name} ke {$targetWarehouse->name}" . ($request->notes ? " - {$request->notes}" : ''),
                     'reference_type' => WarehouseTransfer::class,
                     'reference_id' => $transfer->id,

@@ -233,10 +233,15 @@ class InventoryController extends Controller
                         ->first();
 
                     if (!$sourceStock) {
+                        $hasAnyWarehouseStock = \App\Models\InventoryWarehouseStock::where('inventory_id', $inventory->id)->exists();
+                        $initialStock = (!$hasAnyWarehouseStock && $fromWh->type === 'display')
+                            ? max(0, (int) $inventory->stock)
+                            : 0;
+
                         $sourceStock = \App\Models\InventoryWarehouseStock::create([
                             'inventory_id' => $inventory->id,
                             'warehouse_id' => $fromWh->id,
-                            'stock' => max(0, (int) $inventory->stock),
+                            'stock' => $initialStock,
                         ]);
                     }
 

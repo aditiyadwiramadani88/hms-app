@@ -2,14 +2,13 @@
 
 namespace Tests\Unit;
 
-use App\Models\Purchase;
 use App\Models\Transaction;
 use App\Services\ReportService;
 use Tests\TestCase;
 
 class RevenueReportExpensesTest extends TestCase
 {
-    public function test_expenses_include_operational_expense_transactions_not_just_purchases(): void
+    public function test_expenses_use_operational_expense_transactions_and_exclude_purchases(): void
     {
         $start = now()->startOfMonth();
         $end = now()->endOfMonth();
@@ -17,19 +16,15 @@ class RevenueReportExpensesTest extends TestCase
 
         $report = app(ReportService::class)->getRevenueReport($start, $end);
 
-        $purchases = Purchase::whereBetween('purchase_date', [$start, $end])
-            ->where('status', 'received')
-            ->when($hotelId, fn ($q) => $q->where('hotel_id', $hotelId))
-            ->sum('total_amount');
-
         $expenseTx = Transaction::whereBetween('created_at', [$start, $end])
             ->where('type', 'expense')
             ->where('status', 'success')
+            ->nonDeposit()
             ->when($hotelId, fn ($q) => $q->where('hotel_id', $hotelId))
             ->sum('amount');
 
-        // Financial report expenses must equal purchases + operational expense
-        // transactions (the daily-report kas keluar), not purchases alone.
-        $this->assertEqualsWithDelta((float) $purchases + (float) $expenseTx, $report['expenses'], 0.01);
+        // Financial report expenses must reflect actual cash/bank Expense transactions
+        // only — Purchase orders and warehouse transfers are stock movements without cash.
+        $this->assertEqualsWithDelta((float) $expenseTx, $report['expenses'], 0.01);
     }
 }
