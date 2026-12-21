@@ -307,33 +307,128 @@ class PosService
     }
 
     /**
-     * Delete an item from a POS order and recalculate totals.
+     * Restore inventory & display warehouse stock for a deleted POS order item.
+     */
+    protected function restoreItemStock(PosOrderItem $item): void
+    {
+        if (!$item->inventory_id || $item->quantity <= 0) {
+            return;
+        }
+
+        $inventory = Inventory::withoutGlobalScopes()->find($item->inventory_id);
+        if (!$inventory) {
+            return;
+        }
+
+        $inventory->increment('stock', $item->quantity);
+
+        $defaultWarehouse = \App\Models\Warehouse::withoutGlobalScopes()
+            ->where('hotel_id', $inventory->hotel_id)
+            ->where('type', 'display')
+            ->first()
+            ?? \App\Models\Warehouse::withoutGlobalScopes()
+                ->where('hotel_id', $inventory->hotel_id)
+                ->first();
+
+        if ($defaultWarehouse) {
+            $whStock = \App\Models\InventoryWarehouseStock::where('inventory_id', $inventory->id)
+                ->where('warehouse_id', $defaultWarehouse->id)
+                ->first();
+            if ($whStock) {
+                $whStock->increment('stock', $item->quantity);
+            }
+        }
+    }
+
+    /**
+     * Refresh a linked booking's payment_status after POS order changes.
+     */
+    protected function syncBookingPaymentStatus(?int $bookingId): void
+    {
+        if (!$bookingId) {
+            return;
+        }
+
+        $booking = Booking::withoutGlobalScopes()->find($bookingId);
+        if (!$booking || in_array($booking->status, ['cancelled', 'no_show'], true)) {
+            return;
+        }
+
+        $paid = \App\Services\BookingPriceService::totalPaid($booking);
+        $remaining = \App\Services\BookingPriceService::remainingBalance($booking);
+
+        if ($remaining <= 0 && $paid > 0) {
+            $booking->update(['payment_status' => 'paid']);
+        } elseif ($paid > 0) {
+            $booking->update(['payment_status' => 'partial']);
+        } else {
+            $booking->update(['payment_status' => 'unpaid']);
+        }
+    }
+
+    /**
+     * Delete an item from a POS order (including paid or cancelled orders),
+     * restoring stock and reversing any linked POS payment transaction.
      */
     public function deleteItemFromOrder(PosOrderItem $item)
     {
         return DB::transaction(function () use ($item) {
             $order = $item->posOrder;
+            $bookingId = $order->booking_id;
+            $orderNumber = $order->order_number;
+            $itemSubtotal = (float) $item->subtotal;
 
-            if ($order->payment_status === 'paid' || $order->status === 'cancelled') {
-                throw new \Exception('Cannot delete item from a paid or cancelled order.');
-            }
-
-            // Restore inventory if applicable
-            if ($item->inventory_id) {
-                $inventory = Inventory::find($item->inventory_id);
-                if ($inventory) {
-                    $inventory->increment('stock', $item->quantity);
-                }
-            }
+            // Restore inventory & display warehouse stock
+            $this->restoreItemStock($item);
 
             $item->delete();
 
             // Recalculate order totals
-            $newSubtotal = $order->items()->sum('subtotal');
+            $remainingCount = $order->items()->count();
+            $newSubtotal = (float) $order->items()->sum('subtotal');
             $newTax = 0; // Tax - FORCED TO 0
-            $newTotal = $newSubtotal + $newTax - $order->discount_amount;
+            $newTotal = max(0, $newSubtotal + $newTax - (float) $order->discount_amount);
 
-            if ($order->items()->count() === 0) {
+            // Reverse linked POS payment transaction & bank balance if present
+            if ($orderNumber) {
+                $txs = Transaction::withoutGlobalScopes()
+                    ->where('reference_id', $orderNumber)
+                    ->where('type', 'payment')
+                    ->where('status', 'success')
+                    ->get();
+
+                $toReverse = $remainingCount === 0 ? null : $itemSubtotal;
+                foreach ($txs as $tx) {
+                    $txAmount = (float) $tx->amount;
+                    $deduct = $toReverse === null ? $txAmount : min($toReverse, $txAmount);
+                    if ($deduct <= 0) {
+                        continue;
+                    }
+
+                    if ($tx->bank_account_id) {
+                        $acc = \App\Models\BankAccount::withoutGlobalScopes()->find($tx->bank_account_id);
+                        if ($acc) {
+                            $acc->decrement('balance', $deduct);
+                            $acc->decrement('available_balance', $deduct);
+                        }
+                    }
+
+                    if ($remainingCount === 0 || ($txAmount - $deduct) <= 0.01) {
+                        $tx->delete();
+                    } else {
+                        $tx->update(['amount' => round($txAmount - $deduct, 2)]);
+                    }
+
+                    if ($toReverse !== null) {
+                        $toReverse -= $deduct;
+                        if ($toReverse <= 0.01) {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if ($remainingCount === 0) {
                 $order->delete();
             } else {
                 $order->update([
@@ -342,7 +437,57 @@ class PosService
                     'total_amount' => $newTotal,
                 ]);
             }
-            
+
+            $this->syncBookingPaymentStatus($bookingId);
+
+            return true;
+        });
+    }
+
+    /**
+     * Delete an entire POS order (unpaid, paid, or cancelled),
+     * restoring stock and reversing any linked POS payment transactions.
+     */
+    public function deleteOrder(PosOrder $order): bool
+    {
+        return DB::transaction(function () use ($order) {
+            $order->load('items');
+            $bookingId = $order->booking_id;
+            $orderNumber = $order->order_number;
+
+            foreach ($order->items as $item) {
+                $this->restoreItemStock($item);
+            }
+
+            if ($orderNumber) {
+                $txs = Transaction::withoutGlobalScopes()
+                    ->where('reference_id', $orderNumber)
+                    ->where('type', 'payment')
+                    ->where('status', 'success')
+                    ->get();
+
+                foreach ($txs as $tx) {
+                    if ($tx->bank_account_id) {
+                        $acc = \App\Models\BankAccount::withoutGlobalScopes()->find($tx->bank_account_id);
+                        if ($acc) {
+                            $acc->decrement('balance', $tx->amount);
+                            $acc->decrement('available_balance', $tx->amount);
+                        }
+                    }
+                    $tx->delete();
+                }
+            }
+
+            $order->items()->delete();
+            $order->delete();
+
+            $this->syncBookingPaymentStatus($bookingId);
+
+            \App\Models\AuditLog::log(
+                'pos.order_deleted',
+                "POS order {$orderNumber} deleted"
+            );
+
             return true;
         });
     }

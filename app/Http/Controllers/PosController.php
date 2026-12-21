@@ -327,16 +327,20 @@ class PosController extends Controller
         $this->authorize('delete transactions');
 
         try {
-            // If linked to a booking, check if there are subsequent payments
+            // If linked to a booking, check if there are subsequent non-order payments
             if ($order->booking_id) {
                 $booking = \App\Models\Booking::find($order->booking_id);
-                $hasSubsequentPayment = $booking->transactions()
+                $hasSubsequentPayment = $booking && $booking->transactions()
                     ->where('type', 'payment')
                     ->where('status', 'success')
+                    ->where(function ($q) use ($order) {
+                        $q->whereNull('reference_id')
+                            ->orWhere('reference_id', '!=', $order->order_number);
+                    })
                     ->where('created_at', '>=', $item->created_at)
                     ->exists();
                 
-                if ($hasSubsequentPayment || $booking->status === 'checked_out') {
+                if ($hasSubsequentPayment || ($booking && $booking->status === 'checked_out')) {
                     $errorMsg = 'Tidak dapat menghapus item: Item ini sudah terkunci oleh transaksi pembayaran.';
                     if ($this->isAjaxRequest()) {
                         return $this->ajaxError($errorMsg);
@@ -396,15 +400,13 @@ class PosController extends Controller
         $this->authorize('delete transactions');
 
         try {
-            if ($order->payment_status === 'paid') {
-                return redirect()->back()->with('error', 'Cannot delete a paid order.');
-            }
+            $this->posService->deleteOrder($order);
 
-            $order->items()->delete();
-            $order->delete();
-
-            return redirect()->route('pos.index')->with('success', 'Order deleted.');
+            return $this->ajaxOrRedirect('Order deleted.', route('pos.index'));
         } catch (\Exception $e) {
+            if ($this->isAjaxRequest()) {
+                return $this->ajaxError($e->getMessage());
+            }
             return redirect()->back()->with('error', $e->getMessage());
         }
     }

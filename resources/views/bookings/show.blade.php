@@ -408,6 +408,10 @@
                                                     $isLocked = $booking->transactions()
                                                         ->where('type', 'payment')
                                                         ->where('status', 'success')
+                                                        ->where(function ($q) use ($order) {
+                                                            $q->whereNull('reference_id')
+                                                                ->orWhere('reference_id', '!=', $order->order_number);
+                                                        })
                                                         ->where('created_at', '>=', $item->created_at)
                                                         ->exists();
                                                 @endphp
