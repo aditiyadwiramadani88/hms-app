@@ -173,7 +173,10 @@ class AdminController extends Controller
     public function roles()
     {
         $roles = Role::with('permissions')->withCount('users')->get();
-        $permissions = \Spatie\Permission\Models\Permission::orderBy('name')->get();
+        $permissions = \Spatie\Permission\Models\Permission::whereNotIn('name', [
+            'bookings.edit.request',
+            'bookings.edit.approve',
+        ])->orderBy('name')->get();
 
         // Group permissions by module for tree display
         $permissionGroups = $this->getPermissionGroups($permissions);
@@ -285,8 +288,6 @@ class AdminController extends Controller
             'bookings.create' => ['Front Office', 'Bookings'],
             'bookings.edit' => ['Front Office', 'Bookings'],
             'bookings.edit.unlimited' => ['Front Office', 'Bookings'],
-            'bookings.edit.request' => ['Front Office', 'Bookings'],
-            'bookings.edit.approve' => ['Front Office', 'Bookings'],
             'bookings.delete' => ['Front Office', 'Bookings'],
             'bookings.delete.unlimited' => ['Front Office', 'Bookings'],
             'bookings.search' => ['Front Office', 'Bookings'],
@@ -400,10 +401,8 @@ class AdminController extends Controller
             'bookings.list' => 'Lihat Daftar Booking',
             'bookings.detail' => 'Lihat Detail Booking',
             'bookings.create' => 'Buat Booking Baru',
-            'bookings.edit' => 'Edit Booking (24 jam)',
+            'bookings.edit' => 'Edit Booking',
             'bookings.edit.unlimited' => 'Edit Booking (Tanpa Batas)',
-            'bookings.edit.request' => 'Request Edit Booking',
-            'bookings.edit.approve' => 'Approve/Reject Edit Request',
             'bookings.delete' => 'Hapus Booking (24 jam)',
             'bookings.delete.unlimited' => 'Hapus Booking (Tanpa Batas)',
             'bookings.search' => 'Search Booking (Navbar)',

@@ -38,7 +38,6 @@ use App\Http\Controllers\ScheduleLocationController;
 use App\Http\Controllers\EmployeeScheduleController;
 use App\Http\Controllers\MyScheduleController;
 use App\Http\Controllers\ShiftSwapController;
-use App\Http\Controllers\BookingEditRequestController;
 use App\Http\Controllers\MaintenanceController;
 use App\Http\Controllers\MaintenanceCategoryController;
 use App\Http\Controllers\MaintenanceReportController;
@@ -363,11 +362,6 @@ Route::prefix('admin')->group(function () {
     Route::get('/bookings/{booking}/edit', [BookingController::class, 'edit'])->name('bookings.edit')->middleware('booking.time_limit:edit');
     Route::put('/bookings/{booking}', [BookingController::class, 'update'])->name('bookings.update')->middleware('booking.time_limit:edit');
     Route::delete('/bookings/{booking}', [BookingController::class, 'destroy'])->name('bookings.destroy')->middleware('booking.time_limit:delete');
-
-    // Booking Edit Requests
-    Route::post('/bookings/{booking}/edit-request', [BookingEditRequestController::class, 'store'])->name('bookings.edit-request.store')->middleware('permission:bookings.edit.request');
-    Route::post('/bookings/edit-requests/{editRequest}/approve', [BookingEditRequestController::class, 'approve'])->name('bookings.edit-request.approve')->middleware('permission:bookings.edit.approve');
-    Route::post('/bookings/edit-requests/{editRequest}/reject', [BookingEditRequestController::class, 'reject'])->name('bookings.edit-request.reject')->middleware('permission:bookings.edit.approve');
 
     // Custom Invoices
     Route::get('/custom-invoices/{customInvoice}/print', [\App\Http\Controllers\CustomInvoiceController::class, 'print'])->name('custom-invoices.print')->middleware('permission:custom-invoices.print|manage reservations');

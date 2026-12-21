@@ -1086,46 +1086,11 @@
                             @endcan
 
                             @if($booking->status !== 'checked_out' && $booking->status !== 'cancelled' && $booking->status !== 'no_show')
-                                @can('bookings.edit.unlimited')
+                                @canany(['bookings.edit.unlimited', 'bookings.edit'])
                                     <a href="{{ route('bookings.edit', $booking->id) }}" class="btn btn-soft-secondary">
                                         <i class="ri-edit-line me-1"></i> Edit Booking
                                     </a>
-                                @elsecan('bookings.edit')
-                                    @php
-                                        $editDeadline = $booking->created_at->addHours(24);
-                                        $editRemaining = now()->diffInSeconds($editDeadline, false);
-                                        $editExpired = $editRemaining <= 0;
-                                    @endphp
-                                    <a href="{{ $editExpired ? 'javascript:void(0)' : route('bookings.edit', $booking->id) }}"
-                                       class="btn btn-soft-secondary btn-timer {{ $editExpired ? 'disabled text-muted' : ($editRemaining < 3600 ? 'text-warning' : '') }}"
-                                       data-deadline="{{ $editDeadline->toISOString() }}"
-                                       data-action="edit"
-                                       {{ $editExpired ? 'aria-disabled=true' : '' }}
-                                       title="{{ $editExpired ? 'Waktu edit sudah habis (24 jam). Hubungi admin.' : '' }}">
-                                        <i class="ri-edit-line me-1"></i> Edit
-                                        <span class="timer ms-1">
-                                            @if($editExpired)
-                                                ❌ Expired
-                                            @else
-                                                ⏱️ {{ gmdate('H:i:s', $editRemaining) }}
-                                            @endif
-                                        </span>
-                                    </a>
-                                    @if($editExpired)
-                                        @can('bookings.edit.request')
-                                            @php $pendingEditReq = $booking->editRequests()->where('status', 'pending')->first(); @endphp
-                                            @if($pendingEditReq)
-                                            <button type="button" class="btn btn-soft-info" disabled title="Request sudah dikirim, menunggu persetujuan admin">
-                                                <i class="ri-time-line me-1"></i> Request Dikirim
-                                            </button>
-                                            @else
-                                            <button type="button" class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#requestEditModal">
-                                                <i class="ri-calendar-schedule-line me-1"></i> Request Edit
-                                            </button>
-                                            @endif
-                                        @endcan
-                                    @endif
-                                @endcan
+                                @endcanany
 
                                 @can('bookings.transfer')
                                 @if($booking->status === 'checked_in')
@@ -1842,75 +1807,6 @@
             </div>
         </div>
     </div>
-
-    {{-- Request Edit Modal --}}
-    <div class="modal fade" id="requestEditModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header bg-info-subtle">
-                    <h5 class="modal-title"><i class="ri-calendar-schedule-line me-2"></i>Request Edit Booking #{{ $booking->id }}</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <form action="{{ route('bookings.edit-request.store', $booking->id) }}" method="POST" data-ajax="true" data-ajax-reload="true" data-ajax-close-modal="true" data-ajax-confirm="Are you sure?">
-                    @csrf
-                    <div class="modal-body">
-                        <div class="mb-3">
-                            <label class="form-label fw-semibold">Yang ingin diubah:</label>
-                            <div class="d-flex flex-wrap gap-2">
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" name="change_type[]" value="date" id="chg_date">
-                                    <label class="form-check-label" for="chg_date">Tanggal Check-in/Check-out</label>
-                                </div>
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" name="change_type[]" value="guest" id="chg_guest">
-                                    <label class="form-check-label" for="chg_guest">Data Tamu</label>
-                                </div>
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" name="change_type[]" value="room" id="chg_room">
-                                    <label class="form-check-label" for="chg_room">Room / Tipe Kamar</label>
-                                </div>
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" name="change_type[]" value="price" id="chg_price">
-                                    <label class="form-check-label" for="chg_price">Harga / Pricing</label>
-                                </div>
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" name="change_type[]" value="other" id="chg_other">
-                                    <label class="form-check-label" for="chg_other">Lainnya</label>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label fw-semibold">Alasan <span class="text-danger">*</span></label>
-                            <textarea class="form-control" name="reason" rows="3" placeholder="Jelaskan perubahan yang diinginkan..." required></textarea>
-                        </div>
-                        <div class="row" id="proposedDates" style="display:none;">
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Tanggal Check-in Baru</label>
-                                <input type="date" class="form-control" name="proposed_check_in">
-                            </div>
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Tanggal Check-out Baru</label>
-                                <input type="date" class="form-control" name="proposed_check_out">
-                            </div>
-                        </div>
-                        <div class="alert alert-info fs-12 mb-0">
-                            <i class="ri-information-line me-1"></i> Request akan dikirim ke Admin/Manager untuk disetujui.
-                        </div>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
-                        <button type="submit" data-submit-protect="true" class="btn btn-info"><i class="ri-send-plane-line me-1"></i> Kirim Request</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-
-    <script>
-        document.getElementById('chg_date')?.addEventListener('change', function() {
-            document.getElementById('proposedDates').style.display = this.checked ? 'flex' : 'none';
-        });
-    </script>
 
     {{-- Room Transfer Modal --}}
     @if($booking->status === 'checked_in')

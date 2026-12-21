@@ -22,14 +22,19 @@ class CheckBookingTimeLimit
         }
 
         if ($user->hasPermissionTo("bookings.{$action}")) {
+            // Edit booking no longer expires after 24 hours
+            if ($action === 'edit') {
+                return $next($request);
+            }
+
             if ($booking->created_at->diffInHours(now()) < 24) {
                 return $next($request);
             }
 
             if ($request->wantsJson()) {
-                return response()->json(['error' => 'Waktu edit/hapus sudah habis (24 jam).'], 403);
+                return response()->json(['error' => 'Waktu hapus sudah habis (24 jam).'], 403);
             }
-            return back()->with('error', 'Waktu edit/hapus sudah habis (24 jam). Hubungi admin.');
+            return back()->with('error', 'Waktu hapus sudah habis (24 jam). Hubungi admin.');
         }
 
         abort(403);
