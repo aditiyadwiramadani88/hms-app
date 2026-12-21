@@ -72,7 +72,9 @@
                             <td>Rp {{ number_format($inventory->price_per_unit, 0, ',', '.') }}</td>
                         </tr>
                     </table>
+                    @if($isAdmin ?? false)
                     <a href="{{ route('inventory.edit', $inventory) }}" class="btn btn-warning w-100 mt-3">Edit Item</a>
+                    @endif
                 </div>
             </div>
 

@@ -43,7 +43,9 @@ class InventoryController extends Controller
             'count' => (clone $totalsBase)->count(),
         ];
 
-        return view('pos.inventory.index', compact('inventories', 'categories', 'warehouses', 'totals'));
+        $isAdmin = $this->isAdminUser();
+
+        return view('pos.inventory.index', compact('inventories', 'categories', 'warehouses', 'totals', 'isAdmin'));
     }
 
     public function create()
@@ -137,11 +139,17 @@ class InventoryController extends Controller
             ->latest()
             ->paginate(20);
 
-        return view('pos.inventory.show', compact('inventory', 'mutations', 'warehouses'));
+        $isAdmin = $this->isAdminUser();
+
+        return view('pos.inventory.show', compact('inventory', 'mutations', 'warehouses', 'isAdmin'));
     }
 
     public function edit(Inventory $inventory)
     {
+        if (!$this->isAdminUser()) {
+            abort(403, 'Hanya Admin yang dapat mengedit POS Inventory.');
+        }
+
         $categories = InventoryCategory::where('is_active', true)->orderBy('name')->get();
 
         return view('pos.inventory.edit', compact('inventory', 'categories'));
@@ -149,6 +157,13 @@ class InventoryController extends Controller
 
     public function update(Request $request, Inventory $inventory)
     {
+        if (!$this->isAdminUser()) {
+            if ($this->isAjaxRequest()) {
+                return $this->ajaxError('Hanya Admin yang dapat mengedit POS Inventory.', null, 403);
+            }
+            abort(403, 'Hanya Admin yang dapat mengedit POS Inventory.');
+        }
+
         try {
             $validated = $request->validate([
                 'name' => 'required|string|max:255',
@@ -489,5 +504,17 @@ class InventoryController extends Controller
             if ($this->isAjaxRequest()) return $this->ajaxError($e->getMessage());
             return redirect()->back()->with('error', $e->getMessage());
         }
+    }
+
+    protected function isAdminUser(): bool
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return false;
+        }
+
+        $roleNames = $user->getRoleNames()->map(fn ($r) => strtolower(trim((string) $r)))->all();
+
+        return !empty(array_intersect($roleNames, ['admin', 'super admin', 'super-admin', 'super_admin']));
     }
 }

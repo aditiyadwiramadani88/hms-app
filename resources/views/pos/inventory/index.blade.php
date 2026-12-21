@@ -149,7 +149,9 @@
                                         </td>
                                         <td>
                                             <a href="{{ route('inventory.show', $item) }}" class="btn btn-sm btn-info">Mutations</a>
+                                            @if($isAdmin ?? false)
                                             <a href="{{ route('inventory.edit', $item) }}" class="btn btn-sm btn-warning">Edit</a>
+                                            @endif
                                             <form action="{{ route('inventory.destroy', $item) }}" method="POST" data-ajax="true" class="d-inline">
                                                 @csrf @method('DELETE')
                                                 <button type="submit" data-submit-protect="true" class="btn btn-sm btn-danger" onclick="return confirm('Delete this item?')">Delete</button>
