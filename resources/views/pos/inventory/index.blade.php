@@ -46,6 +46,7 @@
                             <select name="item_type" class="form-select">
                                 <option value="">Semua Tipe Barang</option>
                                 <option value="produk" {{ request('item_type') === 'produk' ? 'selected' : '' }}>Produk</option>
+                                <option value="sewa" {{ request('item_type') === 'sewa' ? 'selected' : '' }}>Sewa</option>
                                 <option value="ops" {{ request('item_type') === 'ops' ? 'selected' : '' }}>Ops</option>
                                 <option value="ops_gudang" {{ request('item_type') === 'ops_gudang' ? 'selected' : '' }}>Barang Ops (Ops Gudang)</option>
                             </select>
@@ -86,10 +87,18 @@
                                     <tr>
                                         <td>{{ $item->name }}</td>
                                         <td>
-                                            @if(($item->item_type ?? 'produk') === 'ops')
+                                            @php
+                                                $resolvedType = $item->item_type ?? 'produk';
+                                                if ($resolvedType === 'produk' && $item->isRentalItem()) {
+                                                    $resolvedType = 'sewa';
+                                                }
+                                            @endphp
+                                            @if($resolvedType === 'ops')
                                                 <span class="badge bg-warning-subtle text-warning border border-warning-subtle">Ops</span>
-                                            @elseif(($item->item_type ?? 'produk') === 'ops_gudang')
+                                            @elseif($resolvedType === 'ops_gudang')
                                                 <span class="badge bg-info-subtle text-info border border-info-subtle">Barang Ops</span>
+                                            @elseif($resolvedType === 'sewa')
+                                                <span class="badge bg-success-subtle text-success border border-success-subtle">Sewa</span>
                                             @else
                                                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Produk</span>
                                             @endif
@@ -101,7 +110,7 @@
                                             </span>
                                         </td>
                                         <td>
-                                            @if(($item->item_type ?? 'produk') === 'produk')
+                                            @if($resolvedType === 'produk')
                                                 @php
                                                     $hasStocks = $item->warehouseStocks->isNotEmpty();
                                                 @endphp
@@ -119,7 +128,9 @@
                                                 <button type="button" class="btn btn-sm btn-soft-primary ms-1" data-bs-toggle="modal" data-bs-target="#quickTransferModal{{ $item->id }}" title="Mutasi Stok (Etalase ⇄ Gudang)">
                                                     <i class="ri-arrow-left-right-line"></i> Mutasi
                                                 </button>
-                                            @elseif($item->item_type === 'ops')
+                                            @elseif($resolvedType === 'sewa')
+                                                <a href="{{ route('pos.rental.index') }}" class="btn btn-sm btn-soft-success">Rental / Sewa</a>
+                                            @elseif($resolvedType === 'ops')
                                                 <a href="{{ route('ops.items.index') }}" class="btn btn-sm btn-soft-warning">Kelola di Barang Ops</a>
                                             @else
                                                 <a href="{{ route('ops.cleaning.index') }}" class="btn btn-sm btn-soft-info">Kelola di Gudang Kebersihan</a>

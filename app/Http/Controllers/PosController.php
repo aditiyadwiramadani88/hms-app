@@ -250,8 +250,11 @@ class PosController extends Controller
             
         $inventoryItems = \App\Models\Inventory::where('hotel_id', active_hotel_id())
             ->where('is_active', true)
-            ->produkOnly()
-            ->when($order->order_type === 'rental', fn($q) => $q->rentalOnly(), fn($q) => $q->excludeRental())
+            ->when(
+                $order->order_type === 'rental',
+                fn($q) => $q->whereNotIn('item_type', [Inventory::TYPE_OPS, Inventory::TYPE_OPS_GUDANG])->rentalOnly(),
+                fn($q) => $q->produkOnly()->excludeRental()
+            )
             ->orderBy('name')
             ->get();
 

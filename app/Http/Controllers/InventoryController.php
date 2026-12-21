@@ -58,7 +58,7 @@ class InventoryController extends Controller
         try {
             $validated = $request->validate([
                 'name' => 'required|string|max:255',
-                'item_type' => 'nullable|in:produk,ops,ops_gudang',
+                'item_type' => 'nullable|in:produk,sewa,ops,ops_gudang',
                 'category_id' => 'nullable|exists:inventory_categories,id',
                 'stock' => 'required|integer|min:0',
                 'min_stock' => 'required|integer|min:0',
@@ -74,7 +74,7 @@ class InventoryController extends Controller
             return \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $request) {
                 $itemType = $validated['item_type'] ?? Inventory::TYPE_PRODUK;
                 $validated['item_type'] = $itemType;
-                $validated['category'] = $itemType === Inventory::TYPE_PRODUK ? 'amenity' : 'supply';
+                $validated['category'] = in_array($itemType, [Inventory::TYPE_PRODUK, Inventory::TYPE_SEWA], true) ? 'amenity' : 'supply';
                 $validated['purchase_price'] = $validated['purchase_price'] ?? 0;
                 $validated['price_per_unit'] = $validated['price_per_unit'] ?? 0;
                 $validated['is_active'] = $request->has('is_active');
@@ -152,7 +152,7 @@ class InventoryController extends Controller
         try {
             $validated = $request->validate([
                 'name' => 'required|string|max:255',
-                'item_type' => 'nullable|in:produk,ops,ops_gudang',
+                'item_type' => 'nullable|in:produk,sewa,ops,ops_gudang',
                 'category_id' => 'nullable|exists:inventory_categories,id',
                 'stock' => 'required|integer|min:0',
                 'min_stock' => 'required|integer|min:0',
@@ -243,7 +243,7 @@ class InventoryController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'item_type' => 'required|in:produk,ops,ops_gudang',
+            'item_type' => 'required|in:produk,sewa,ops,ops_gudang',
             'category_id' => 'nullable|exists:inventory_categories,id',
             'unit' => 'nullable|string|max:50',
             'purchase_price' => 'nullable|numeric|min:0',
@@ -255,14 +255,14 @@ class InventoryController extends Controller
         $itemType = $validated['item_type'];
         $unit = trim((string) ($validated['unit'] ?? '')) ?: 'pcs';
         $purchasePrice = (float) ($validated['purchase_price'] ?? 0);
-        $sellingPrice = $itemType === Inventory::TYPE_PRODUK ? (float) ($validated['price_per_unit'] ?? 0) : 0;
+        $sellingPrice = in_array($itemType, [Inventory::TYPE_PRODUK, Inventory::TYPE_SEWA], true) ? (float) ($validated['price_per_unit'] ?? 0) : 0;
 
         $inventory = Inventory::create([
             'hotel_id' => $hotelId,
             'name' => trim($validated['name']),
             'item_type' => $itemType,
             'category_id' => $validated['category_id'] ?? null,
-            'category' => $itemType === Inventory::TYPE_PRODUK ? 'amenity' : 'supply',
+            'category' => in_array($itemType, [Inventory::TYPE_PRODUK, Inventory::TYPE_SEWA], true) ? 'amenity' : 'supply',
             'stock' => 0,
             'min_stock' => (int) ($validated['min_stock'] ?? 0),
             'unit' => $unit,

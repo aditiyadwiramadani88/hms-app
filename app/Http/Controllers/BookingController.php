@@ -870,7 +870,7 @@ class BookingController extends Controller
         )
             ->where("is_active", true)
             ->where("price_per_unit", ">", 0)
-            ->produkOnly()
+            ->whereNotIn("item_type", [\App\Models\Inventory::TYPE_OPS, \App\Models\Inventory::TYPE_OPS_GUDANG])
             ->rentalOnly()
             ->orderBy("name")
             ->get();

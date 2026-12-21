@@ -31,7 +31,7 @@ class RentalPosController extends Controller
         $items = Inventory::where('hotel_id', active_hotel_id())
             ->where('is_active', true)
             ->where('price_per_unit', '>', 0)
-            ->produkOnly()
+            ->whereNotIn('item_type', [Inventory::TYPE_OPS, Inventory::TYPE_OPS_GUDANG])
             ->rentalOnly()
             ->with('inventoryCategory')
             ->orderBy('name')

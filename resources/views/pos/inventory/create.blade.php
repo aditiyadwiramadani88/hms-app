@@ -56,6 +56,7 @@
                                 <label class="form-label">Tipe Barang <span class="text-danger">*</span></label>
                                 <select name="item_type" id="item_type" class="form-select" required onchange="toggleItemTypeFields()">
                                     <option value="produk" {{ old('item_type', 'produk') === 'produk' ? 'selected' : '' }}>Produk (POS / Jualan)</option>
+                                    <option value="sewa" {{ old('item_type') === 'sewa' ? 'selected' : '' }}>Sewa (Rental)</option>
                                     <option value="ops" {{ old('item_type') === 'ops' ? 'selected' : '' }}>Ops (Operasional Harian)</option>
                                     <option value="ops_gudang" {{ old('item_type') === 'ops_gudang' ? 'selected' : '' }}>Barang Ops (Gudang Alat Kebersihan)</option>
                                 </select>
@@ -129,12 +130,13 @@
     <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
     <script>
         function toggleItemTypeFields() {
-            const isProduk = document.getElementById('item_type').value === 'produk';
+            const val = document.getElementById('item_type').value;
+            const showSelling = (val === 'produk' || val === 'sewa');
             const sellingCol = document.getElementById('selling_price_col');
             const sellingInput = document.getElementById('price_per_unit');
-            sellingCol.style.display = isProduk ? '' : 'none';
-            sellingInput.required = isProduk;
-            if (!isProduk) {
+            sellingCol.style.display = showSelling ? '' : 'none';
+            sellingInput.required = showSelling;
+            if (!showSelling) {
                 sellingInput.value = 0;
             }
         }

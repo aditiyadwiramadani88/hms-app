@@ -54,10 +54,17 @@
                         <div class="row">
                             <div class="col-md-6 mb-3">
                                 <label class="form-label">Tipe Barang <span class="text-danger">*</span></label>
+                                @php
+                                    $currentType = old('item_type', $inventory->item_type ?? 'produk');
+                                    if ($currentType === 'produk' && $inventory->isRentalItem()) {
+                                        $currentType = 'sewa';
+                                    }
+                                @endphp
                                 <select name="item_type" id="item_type" class="form-select" required onchange="toggleItemTypeFields()">
-                                    <option value="produk" {{ old('item_type', $inventory->item_type ?? 'produk') === 'produk' ? 'selected' : '' }}>Produk (POS / Jualan)</option>
-                                    <option value="ops" {{ old('item_type', $inventory->item_type) === 'ops' ? 'selected' : '' }}>Ops (Operasional Harian)</option>
-                                    <option value="ops_gudang" {{ old('item_type', $inventory->item_type) === 'ops_gudang' ? 'selected' : '' }}>Barang Ops (Gudang Alat Kebersihan)</option>
+                                    <option value="produk" {{ $currentType === 'produk' ? 'selected' : '' }}>Produk (POS / Jualan)</option>
+                                    <option value="sewa" {{ $currentType === 'sewa' ? 'selected' : '' }}>Sewa (Rental)</option>
+                                    <option value="ops" {{ $currentType === 'ops' ? 'selected' : '' }}>Ops (Operasional Harian)</option>
+                                    <option value="ops_gudang" {{ $currentType === 'ops_gudang' ? 'selected' : '' }}>Barang Ops (Gudang Alat Kebersihan)</option>
                                 </select>
                             </div>
                             <div class="col-md-6 mb-3">
@@ -129,11 +136,12 @@
     <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
     <script>
         function toggleItemTypeFields() {
-            const isProduk = document.getElementById('item_type').value === 'produk';
+            const val = document.getElementById('item_type').value;
+            const showSelling = (val === 'produk' || val === 'sewa');
             const sellingCol = document.getElementById('selling_price_col');
             const sellingInput = document.getElementById('price_per_unit');
-            sellingCol.style.display = isProduk ? '' : 'none';
-            sellingInput.required = isProduk;
+            sellingCol.style.display = showSelling ? '' : 'none';
+            sellingInput.required = showSelling;
         }
         document.addEventListener('DOMContentLoaded', toggleItemTypeFields);
 

@@ -11,11 +11,13 @@ class Inventory extends Model
     use BelongsToHotel;
 
     public const TYPE_PRODUK = 'produk';
+    public const TYPE_SEWA = 'sewa';
     public const TYPE_OPS = 'ops';
     public const TYPE_OPS_GUDANG = 'ops_gudang';
 
     public const ITEM_TYPE_LABELS = [
         self::TYPE_PRODUK => 'Produk',
+        self::TYPE_SEWA => 'Sewa',
         self::TYPE_OPS => 'Ops',
         self::TYPE_OPS_GUDANG => 'Barang Ops (Ops Gudang)',
     ];
@@ -80,7 +82,11 @@ class Inventory extends Model
             return $query;
         }
         if ($type === self::TYPE_PRODUK) {
-            return $query->produkOnly();
+            return $query->produkOnly()->excludeRental();
+        }
+        if ($type === self::TYPE_SEWA) {
+            return $query->whereNotIn('item_type', [self::TYPE_OPS, self::TYPE_OPS_GUDANG])
+                ->rentalOnly();
         }
 
         return $query->where('item_type', $type);
@@ -121,13 +127,14 @@ class Inventory extends Model
      */
     public static function applyRentalConstraint(Builder $query): void
     {
-        $query->whereHas('inventoryCategory', function (Builder $cq) {
-            $cq->whereRaw('UPPER(name) = ?', ['SEWA'])
-                ->orWhereRaw('UPPER(name) LIKE ?', ['%RENTAL%'])
-                ->orWhereRaw('UPPER(name) LIKE ?', ['%SEWA%']);
-        })
-        ->orWhereRaw('UPPER(inventories.name) LIKE ?', ['%SEWA%'])
-        ->orWhereRaw('UPPER(inventories.name) LIKE ?', ['%EXTRABED%']);
+        $query->where('inventories.item_type', self::TYPE_SEWA)
+            ->orWhereHas('inventoryCategory', function (Builder $cq) {
+                $cq->whereRaw('UPPER(name) = ?', ['SEWA'])
+                    ->orWhereRaw('UPPER(name) LIKE ?', ['%RENTAL%'])
+                    ->orWhereRaw('UPPER(name) LIKE ?', ['%SEWA%']);
+            })
+            ->orWhereRaw('UPPER(inventories.name) LIKE ?', ['%SEWA%'])
+            ->orWhereRaw('UPPER(inventories.name) LIKE ?', ['%EXTRABED%']);
     }
 
     /**
@@ -135,6 +142,10 @@ class Inventory extends Model
      */
     public function isRentalItem(): bool
     {
+        if (($this->item_type ?? null) === self::TYPE_SEWA) {
+            return true;
+        }
+
         $categoryName = strtoupper($this->inventoryCategory?->name ?? '');
         if ($categoryName === 'SEWA' || str_contains($categoryName, 'RENTAL') || str_contains($categoryName, 'SEWA')) {
             return true;
