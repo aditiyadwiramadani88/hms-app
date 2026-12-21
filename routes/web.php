@@ -721,14 +721,14 @@ Route::prefix('admin')->group(function () {
     Route::post('/api/inventory/quick-store', [InventoryController::class, 'quickStore'])->name('api.inventory.quick-store')->middleware('permission:manage procurement|manage pos|manage warehouse');
 
     // Operational Inventory (Barang Ops & Gudang Alat Kebersihan)
-    Route::prefix('ops')->name('ops.')->middleware('permission:manage housekeeping|manage warehouse|manage procurement|manage pos')->group(function () {
-        Route::get('/items', [\App\Http\Controllers\OpsInventoryController::class, 'indexOps'])->name('items.index');
-        Route::post('/items', [\App\Http\Controllers\OpsInventoryController::class, 'storeOps'])->name('items.store');
-        Route::get('/cleaning-warehouse', [\App\Http\Controllers\OpsInventoryController::class, 'indexCleaning'])->name('cleaning.index');
-        Route::post('/cleaning-warehouse', [\App\Http\Controllers\OpsInventoryController::class, 'storeCleaning'])->name('cleaning.store');
-        Route::put('/inventory/{inventory}', [\App\Http\Controllers\OpsInventoryController::class, 'update'])->name('update');
-        Route::delete('/inventory/{inventory}', [\App\Http\Controllers\OpsInventoryController::class, 'destroy'])->name('destroy');
-        Route::post('/inventory/{inventory}/mutate', [\App\Http\Controllers\OpsInventoryController::class, 'mutate'])->name('mutate');
+    Route::prefix('ops')->name('ops.')->group(function () {
+        Route::get('/items', [\App\Http\Controllers\OpsInventoryController::class, 'indexOps'])->name('items.index')->middleware('permission:manage ops|ops.items');
+        Route::post('/items', [\App\Http\Controllers\OpsInventoryController::class, 'storeOps'])->name('items.store')->middleware('permission:manage ops|ops.items');
+        Route::get('/cleaning-warehouse', [\App\Http\Controllers\OpsInventoryController::class, 'indexCleaning'])->name('cleaning.index')->middleware('permission:manage ops|ops.cleaning-warehouse');
+        Route::post('/cleaning-warehouse', [\App\Http\Controllers\OpsInventoryController::class, 'storeCleaning'])->name('cleaning.store')->middleware('permission:manage ops|ops.cleaning-warehouse');
+        Route::put('/inventory/{inventory}', [\App\Http\Controllers\OpsInventoryController::class, 'update'])->name('update')->middleware('permission:manage ops|ops.items|ops.cleaning-warehouse');
+        Route::delete('/inventory/{inventory}', [\App\Http\Controllers\OpsInventoryController::class, 'destroy'])->name('destroy')->middleware('permission:manage ops|ops.items|ops.cleaning-warehouse');
+        Route::post('/inventory/{inventory}/mutate', [\App\Http\Controllers\OpsInventoryController::class, 'mutate'])->name('mutate')->middleware('permission:manage ops|ops.items|ops.cleaning-warehouse');
     });
 
     // Assets Management

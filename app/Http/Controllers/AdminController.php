@@ -247,6 +247,12 @@ class AdminController extends Controller
                 'permissions' => [],
                 'subgroups' => [],
             ],
+            'Operasional' => [
+                'icon' => 'ri-stack-line',
+                'color' => 'info',
+                'permissions' => [],
+                'subgroups' => [],
+            ],
             'Other' => [
                 'icon' => 'ri-more-line',
                 'color' => 'light',
@@ -319,6 +325,10 @@ class AdminController extends Controller
             'attendance.view-all' => ['Attendance', null],
             'attendance.manage-locations' => ['Attendance', null],
             'attendance.export' => ['Attendance', null],
+            // Operasional (Ops) sub-groups
+            'manage ops' => ['Operasional', null],
+            'ops.items' => ['Operasional', null],
+            'ops.cleaning-warehouse' => ['Operasional', null],
             // Security sub-groups
             'security.vehicle-gate' => ['Security', null],
             'security.vehicle-log' => ['Security', null],
@@ -454,6 +464,10 @@ class AdminController extends Controller
             'attendance.view-all' => 'Laporan Absensi Semua Karyawan',
             'attendance.manage-locations' => 'Kelola Lokasi Absensi',
             'attendance.export' => 'Export Laporan Absensi',
+            // Operasional (Ops) permissions
+            'manage ops' => 'Operasional (All Access)',
+            'ops.items' => 'Barang Ops',
+            'ops.cleaning-warehouse' => 'Gudang Alat Kebersihan',
             // Security permissions
             'security.vehicle-gate' => 'Security Gate Dashboard',
             'security.vehicle-log' => 'Catat Masuk/Keluar Kendaraan',

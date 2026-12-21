@@ -74,9 +74,11 @@
                         <h5 class="card-title mb-0">{{ $meta['title'] }}</h5>
                         <small class="text-muted">{{ $meta['subtitle'] }}</small>
                     </div>
+                    @if($isAdmin ?? false)
                     <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#addOpsItemModal">
                         <i class="ri-add-line me-1"></i> Tambah Barang
                     </button>
+                    @endif
                 </div>
                 <div class="card-body">
                     <form method="GET" action="{{ $meta['index_route'] }}" class="row g-2 mb-3">
@@ -103,7 +105,9 @@
                                     <th>Min. Stok</th>
                                     <th>Harga Beli Terakhir</th>
                                     <th>Mutasi Cepat</th>
+                                    @if($isAdmin ?? false)
                                     <th class="text-end">Aksi</th>
+                                    @endif
                                 </tr>
                             </thead>
                             <tbody>
@@ -140,6 +144,7 @@
                                                 data-action="{{ route('ops.mutate', $item->id) }}">
                                                 <i class="ri-subtract-line me-1"></i> Kurangi
                                             </button>
+                                            @if($isAdmin ?? false)
                                             <button type="button"
                                                 class="btn btn-soft-success btn-sm btn-open-mutate"
                                                 data-id="{{ $item->id }}"
@@ -150,8 +155,10 @@
                                                 data-action="{{ route('ops.mutate', $item->id) }}">
                                                 <i class="ri-add-line me-1"></i> Tambah
                                             </button>
+                                            @endif
                                         </div>
                                     </td>
+                                    @if($isAdmin ?? false)
                                     <td class="text-end">
                                         <button type="button"
                                             class="btn btn-soft-warning btn-sm btn-open-edit"
@@ -172,11 +179,12 @@
                                             </button>
                                         </form>
                                     </td>
+                                    @endif
                                 </tr>
                                 @empty
                                 <tr>
-                                    <td colspan="7" class="text-center text-muted py-4">
-                                        Belum ada barang di {{ $meta['title'] }}. Klik <strong>Tambah Barang</strong> atau tambahkan langsung saat membuat Purchase Order.
+                                    <td colspan="{{ ($isAdmin ?? false) ? 7 : 6 }}" class="text-center text-muted py-4">
+                                        Belum ada barang di {{ $meta['title'] }}.
                                     </td>
                                 </tr>
                                 @endforelse
@@ -270,6 +278,7 @@
         </div>
     </div>
 
+    @if($isAdmin ?? false)
     {{-- Modal Tambah Barang --}}
     <div class="modal fade" id="addOpsItemModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog">
@@ -352,6 +361,7 @@
             </form>
         </div>
     </div>
+    @endif
 
     {{-- Modal Mutasi Stok --}}
     <div class="modal fade" id="mutateOpsItemModal" tabindex="-1" aria-hidden="true">
@@ -371,7 +381,9 @@
                         <label class="form-label">Tipe Mutasi <span class="text-danger">*</span></label>
                         <select name="type" id="mutate_type" class="form-select" required>
                             <option value="out">Pengurangan (-)</option>
+                            @if($isAdmin ?? false)
                             <option value="in">Penambahan (+)</option>
+                            @endif
                         </select>
                     </div>
                     <div class="mb-3">
@@ -398,7 +410,8 @@
         const outPlaceholder = @json($meta['out_placeholder']);
 
         const mutateModal = new bootstrap.Modal(document.getElementById('mutateOpsItemModal'));
-        const editModal = new bootstrap.Modal(document.getElementById('editOpsItemModal'));
+        const editModalEl = document.getElementById('editOpsItemModal');
+        const editModal = editModalEl ? new bootstrap.Modal(editModalEl) : null;
 
         const mutateForm = document.getElementById('mutateOpsItemForm');
         const mutateType = document.getElementById('mutate_type');
@@ -445,6 +458,7 @@
 
         document.querySelectorAll('.btn-open-edit').forEach(btn => {
             btn.addEventListener('click', () => {
+                if (!editModal) return;
                 document.getElementById('editOpsItemForm').action = btn.dataset.action;
                 document.getElementById('edit_ops_name').value = btn.dataset.name;
                 document.getElementById('edit_ops_unit').value = btn.dataset.unit || 'pcs';

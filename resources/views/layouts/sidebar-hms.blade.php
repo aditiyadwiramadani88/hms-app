@@ -178,7 +178,7 @@
                 @endcanany
 
                 <!-- HOUSEKEEPING -->
-                @if(auth()->user()->hasAnyRole(['Housekeeping', 'OB']) || auth()->user()->canAny(['manage housekeeping', 'housekeeping.dashboard', 'housekeeping.my-tasks', 'manage warehouse', 'manage procurement', 'manage pos']))
+                @if(auth()->user()->hasAnyRole(['Housekeeping', 'OB']) || auth()->user()->canAny(['manage housekeeping', 'housekeeping.dashboard', 'housekeeping.my-tasks', 'manage ops', 'ops.items', 'ops.cleaning-warehouse']))
                 <li class="menu-title mt-2"><span><i class="ri-tools-fill me-1"></i>{{ __('translation.operations') }}</span></li>
 
                 {{-- Personal Tasks (for Housekeeping/OB role) --}}
@@ -216,7 +216,7 @@
                 @endcan
 
                 {{-- Operasional (Barang Ops & Gudang Alat Kebersihan) --}}
-                @canany(['manage housekeeping', 'manage warehouse', 'manage procurement', 'manage pos'])
+                @canany(['manage ops', 'ops.items', 'ops.cleaning-warehouse'])
                 @if(!auth()->user()->hasRole('Front Page Only'))
                 @php
                     $isOpsInventoryRoute = request()->routeIs('ops.*');
@@ -228,12 +228,16 @@
                     </a>
                     <div class="collapse menu-dropdown {{ $isOpsInventoryRoute ? 'show' : '' }}" id="sidebarOpsInventory">
                         <ul class="nav nav-sm flex-column">
+                            @canany(['manage ops', 'ops.items'])
                             <li class="nav-item">
                                 <a href="{{ route('ops.items.index') }}" class="nav-link {{ request()->routeIs('ops.items.*') ? 'active' : '' }}">Barang Ops</a>
                             </li>
+                            @endcanany
+                            @canany(['manage ops', 'ops.cleaning-warehouse'])
                             <li class="nav-item">
                                 <a href="{{ route('ops.cleaning.index') }}" class="nav-link {{ request()->routeIs('ops.cleaning.*') ? 'active' : '' }}">Gudang Alat Kebersihan</a>
                             </li>
+                            @endcanany
                         </ul>
                     </div>
                 </li>

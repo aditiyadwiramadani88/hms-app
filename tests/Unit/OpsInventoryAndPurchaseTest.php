@@ -33,7 +33,9 @@ class OpsInventoryAndPurchaseTest extends TestCase
     private function authSetup(): array
     {
         $hotel = Hotel::firstOrFail();
-        $user = User::firstOrFail();
+        setPermissionsTeamId($hotel->id);
+        $user = User::whereHas('roles', fn ($q) => $q->whereIn('name', ['Admin', 'Super Admin']))->first()
+            ?? User::firstOrFail();
         $this->actingAs($user);
         session(['active_hotel_id' => $hotel->id]);
 
@@ -225,5 +227,70 @@ class OpsInventoryAndPurchaseTest extends TestCase
         ]), $cleanItem);
         $this->assertEquals(7, $cleanItem->fresh()->stock);
         $this->assertEquals($txBefore, Transaction::withoutGlobalScopes()->count());
+    }
+
+    public function test_non_admin_cannot_add_edit_or_increment_ops_items_but_can_decrement(): void
+    {
+        $hotel = Hotel::firstOrFail();
+        setPermissionsTeamId($hotel->id);
+        $nonAdmin = User::whereDoesntHave('roles', fn ($q) => $q->whereIn('name', ['Admin', 'Super Admin']))->first();
+        if (!$nonAdmin) {
+            $this->markTestSkipped('No non-admin user found.');
+        }
+
+        $nonAdmin->givePermissionTo('ops.cleaning-warehouse');
+        $this->actingAs($nonAdmin);
+        session(['active_hotel_id' => $hotel->id]);
+
+        $cleanItem = Inventory::create([
+            'hotel_id' => $hotel->id,
+            'name' => 'SAPU NONADMIN TEST ' . uniqid(),
+            'item_type' => Inventory::TYPE_OPS_GUDANG,
+            'category' => 'supply',
+            'stock' => 10,
+            'min_stock' => 1,
+            'unit' => 'pcs',
+            'purchase_price' => 5000,
+            'price_per_unit' => 0,
+            'is_active' => true,
+        ]);
+
+        $controller = app(OpsInventoryController::class);
+
+        // Cannot add new item (403)
+        try {
+            $controller->storeCleaning(Request::create('/admin/ops/cleaning-warehouse', 'POST', ['name' => 'X']));
+            $this->fail('Expected 403 for non-admin storeCleaning');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertEquals(403, $e->getStatusCode());
+        }
+
+        // Cannot edit item (403)
+        try {
+            $controller->update(Request::create('/admin/ops/inventory/' . $cleanItem->id, 'PUT', ['name' => 'Y']), $cleanItem);
+            $this->fail('Expected 403 for non-admin update');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertEquals(403, $e->getStatusCode());
+        }
+
+        // Cannot increment stock (403)
+        try {
+            $controller->mutate(Request::create('/admin/ops/inventory/' . $cleanItem->id . '/mutate', 'POST', [
+                'type' => 'in',
+                'quantity' => 2,
+            ]), $cleanItem);
+            $this->fail('Expected 403 for non-admin stock addition');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertEquals(403, $e->getStatusCode());
+        }
+
+        // CAN decrement stock
+        $res = $controller->mutate(Request::create('/admin/ops/inventory/' . $cleanItem->id . '/mutate', 'POST', [
+            'type' => 'out',
+            'quantity' => 2,
+            'reason' => '',
+        ]), $cleanItem);
+        $this->assertEquals(302, $res->getStatusCode());
+        $this->assertEquals(8, $cleanItem->fresh()->stock);
     }
 }

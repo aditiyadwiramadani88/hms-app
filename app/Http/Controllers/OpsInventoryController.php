@@ -83,11 +83,15 @@ class OpsInventoryController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        return view('ops.inventory.index', compact('items', 'mutations', 'summary', 'meta'));
+        $isAdmin = $this->isAdminUser();
+
+        return view('ops.inventory.index', compact('items', 'mutations', 'summary', 'meta', 'isAdmin'));
     }
 
     protected function storeForScope(Request $request, string $scope)
     {
+        $this->ensureAdmin('Hanya Admin yang dapat menambah barang.');
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'unit' => 'nullable|string|max:50',
@@ -149,6 +153,7 @@ class OpsInventoryController extends Controller
 
     public function update(Request $request, Inventory $inventory)
     {
+        $this->ensureAdmin('Hanya Admin yang dapat mengedit barang.');
         $this->ensureOpsItem($inventory);
 
         $validated = $request->validate([
@@ -174,6 +179,7 @@ class OpsInventoryController extends Controller
 
     public function destroy(Inventory $inventory)
     {
+        $this->ensureAdmin('Hanya Admin yang dapat menghapus barang.');
         $this->ensureOpsItem($inventory);
 
         $redirectUrl = $inventory->item_type === Inventory::TYPE_OPS
@@ -190,7 +196,20 @@ class OpsInventoryController extends Controller
         $this->ensureOpsItem($inventory);
 
         $isOps = $inventory->item_type === Inventory::TYPE_OPS;
+        $user = Auth::user();
+        $requiredPerm = $isOps ? 'ops.items' : 'ops.cleaning-warehouse';
+        if (!$this->isAdminUser() && (!$user || (!$user->can('manage ops') && !$user->can($requiredPerm)))) {
+            abort(403, 'Anda tidak memiliki izin untuk mengakses mutasi ini.');
+        }
+
         $type = $request->input('type');
+        if ($type === 'in' && !$this->isAdminUser()) {
+            if ($this->isAjaxRequest()) {
+                return $this->ajaxError('Hanya Admin yang dapat menambah stok barang.', null, 403);
+            }
+            abort(403, 'Hanya Admin yang dapat menambah stok barang.');
+        }
+
         $requireReason = $isOps && $type === 'out';
 
         $validated = $request->validate([
@@ -243,6 +262,25 @@ class OpsInventoryController extends Controller
                 return $this->ajaxError($e->getMessage());
             }
             return redirect()->back()->with('error', $e->getMessage())->withInput();
+        }
+    }
+
+    protected function isAdminUser(): bool
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return false;
+        }
+
+        $roleNames = $user->getRoleNames()->map(fn ($r) => strtolower(trim((string) $r)))->all();
+
+        return !empty(array_intersect($roleNames, ['admin', 'super admin', 'super-admin', 'super_admin']));
+    }
+
+    protected function ensureAdmin(string $message = 'Hanya Admin yang diizinkan melakukan aksi ini.'): void
+    {
+        if (!$this->isAdminUser()) {
+            abort(403, $message);
         }
     }
 
