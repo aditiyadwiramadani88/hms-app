@@ -241,6 +241,13 @@ class InventoryController extends Controller
 
     public function destroy(Inventory $inventory)
     {
+        if (!$this->isAdminUser()) {
+            if ($this->isAjaxRequest()) {
+                return $this->ajaxError('Hanya Admin yang dapat menghapus POS Inventory.', null, 403);
+            }
+            abort(403, 'Hanya Admin yang dapat menghapus POS Inventory.');
+        }
+
         try {
             $inventory->delete();
             return $this->ajaxOrRedirect('Inventory deleted successfully.', route('inventory.index'));
