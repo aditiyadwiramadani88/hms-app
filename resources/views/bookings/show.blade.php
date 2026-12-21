@@ -1086,11 +1086,11 @@
                             @endcan
 
                             @if($booking->status !== 'checked_out' && $booking->status !== 'cancelled' && $booking->status !== 'no_show')
-                                @canany(['bookings.edit.unlimited', 'bookings.edit'])
+                                @if(auth()->user()->hasAnyRole(['Admin', 'Super Admin', 'admin', 'super-admin', 'super_admin']))
                                     <a href="{{ route('bookings.edit', $booking->id) }}" class="btn btn-soft-secondary">
                                         <i class="ri-edit-line me-1"></i> Edit Booking
                                     </a>
-                                @endcanany
+                                @endif
 
                                 @can('bookings.transfer')
                                 @if($booking->status === 'checked_in')

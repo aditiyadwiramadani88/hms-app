@@ -195,26 +195,13 @@
                         </li>
                         @endif
                         @endcan
-                        @can('bookings.edit.unlimited')
+                        @if(auth()->user()->hasAnyRole(['Admin', 'Super Admin', 'admin', 'super-admin', 'super_admin']))
                         <li class="list-inline-item" data-bs-toggle="tooltip" data-bs-placement="top" title="Edit">
                             <a href="{{ route('bookings.edit', $booking->id) }}" class="text-info d-inline-block">
                                 <i class="ri-edit-fill fs-16"></i>
                             </a>
                         </li>
-                        @elsecan('bookings.edit')
-                        <li class="list-inline-item" data-bs-toggle="tooltip" data-bs-placement="top" title="Edit ({{ $booking->created_at->addHours(24)->diffForHumans() }})">
-                            @php $_editRemaining = now()->diffInSeconds($booking->created_at->addHours(24), false); @endphp
-                            @if($_editRemaining > 0)
-                            <a href="{{ route('bookings.edit', $booking->id) }}" class="text-info d-inline-block">
-                                <i class="ri-edit-fill fs-16"></i>
-                            </a>
-                            @else
-                            <span class="text-muted d-inline-block" title="Waktu edit sudah habis">
-                                <i class="ri-edit-fill fs-16"></i>
-                            </span>
-                            @endif
-                        </li>
-                        @endcan
+                        @endif
                         @if(!in_array($booking->status, ['checked_in', 'checked_out']))
                             @can('bookings.delete.unlimited')
                             <li class="list-inline-item" data-bs-toggle="tooltip" data-bs-placement="top" title="Delete">
