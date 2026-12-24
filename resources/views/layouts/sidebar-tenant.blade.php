@@ -89,6 +89,38 @@
                     </a>
                 </li>
 
+                @canany(['manage tenants', 'tenants.manage', 'tenants.billing', 'tenants.monitoring'])
+                @php
+                    $isTenantAdminRoute = request()->routeIs('admin.tenants.*', 'admin.tenant-billings.*', 'admin.tenant-monitoring.*');
+                @endphp
+                <li class="menu-title mt-3"><span>Tenant Management</span></li>
+                <li class="nav-item">
+                    <a class="nav-link menu-link {{ $isTenantAdminRoute ? 'active' : '' }}" href="#sidebarTenantManagement" data-bs-toggle="collapse" role="button" aria-expanded="{{ $isTenantAdminRoute ? 'true' : 'false' }}" aria-controls="sidebarTenantManagement">
+                        <i class="ri-store-2-line"></i> <span>Tenant Management</span>
+                        <span class="menu-arrow"></span>
+                    </a>
+                    <div class="collapse menu-dropdown {{ $isTenantAdminRoute ? 'show' : '' }}" id="sidebarTenantManagement">
+                        <ul class="nav nav-sm flex-column">
+                            @canany(['manage tenants', 'tenants.manage'])
+                            <li class="nav-item">
+                                <a href="{{ route('admin.tenants.index') }}" class="nav-link {{ request()->routeIs('admin.tenants.*') ? 'active' : '' }}">Daftar Tenant</a>
+                            </li>
+                            @endcanany
+                            @canany(['manage tenants', 'tenants.billing'])
+                            <li class="nav-item">
+                                <a href="{{ route('admin.tenant-billings.index') }}" class="nav-link {{ request()->routeIs('admin.tenant-billings.*') ? 'active' : '' }}">Billing Sewa</a>
+                            </li>
+                            @endcanany
+                            @canany(['manage tenants', 'tenants.monitoring'])
+                            <li class="nav-item">
+                                <a href="{{ route('admin.tenant-monitoring.index') }}" class="nav-link {{ request()->routeIs('admin.tenant-monitoring.*') ? 'active' : '' }}">Monitoring Omzet</a>
+                            </li>
+                            @endcanany
+                        </ul>
+                    </div>
+                </li>
+                @endcanany
+
                 <li class="menu-title mt-3"><span>Akun</span></li>
                 <li class="nav-item">
                     <a class="nav-link menu-link" href="javascript:void(0);" onclick="document.getElementById('tenant-logout-form').submit();">

@@ -125,4 +125,54 @@ class TenantAndWhatsAppPermissionsTest extends TestCase
             ->get('/admin/tenant-monitoring')
             ->assertStatus(200);
     }
+
+    public function test_tenant_sidebar_shows_tenant_management_menu_only_when_permitted(): void
+    {
+        $hotel = Hotel::firstOrFail();
+        setPermissionsTeamId($hotel->id);
+
+        foreach (['manage tenants', 'tenants.manage', 'tenants.billing', 'tenants.monitoring'] as $permName) {
+            Permission::firstOrCreate(['name' => $permName, 'guard_name' => 'web']);
+        }
+
+        $tenant = \App\Models\Tenant::create([
+            'hotel_id' => $hotel->id,
+            'name' => 'Tenant Sidebar Test ' . uniqid(),
+            'owner_name' => 'Owner Test',
+            'rent_amount' => 0,
+            'rent_due_day' => 1,
+            'contract_start' => now()->toDateString(),
+            'is_active' => true,
+        ]);
+
+        $role = Role::create(['name' => 'Tenant Role Test ' . uniqid(), 'guard_name' => 'web']);
+
+        $user = User::create([
+            'name' => 'Tenant User Test',
+            'email' => 'tenant_sidebar_' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'avatar' => 'avatar-1.jpg',
+            'tenant_id' => $tenant->id,
+        ]);
+        $user->hotels()->attach($hotel->id);
+        $user->assignRole($role);
+
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+        // Without Tenant permissions: sidebar-tenant does not show Tenant Management
+        $this->actingAs($user);
+        $htmlWithout = view('layouts.sidebar-tenant')->render();
+        $this->assertStringNotContainsString('Daftar Tenant', $htmlWithout);
+        $this->assertStringNotContainsString('Monitoring Omzet', $htmlWithout);
+
+        // With tenants.manage & tenants.monitoring: sidebar-tenant shows those exact items (and not Billing Sewa)
+        $role->givePermissionTo(['tenants.manage', 'tenants.monitoring']);
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+        $this->actingAs($user->fresh());
+        $htmlWith = view('layouts.sidebar-tenant')->render();
+        $this->assertStringContainsString('Daftar Tenant', $htmlWith);
+        $this->assertStringContainsString('Monitoring Omzet', $htmlWith);
+        $this->assertStringNotContainsString('Billing Sewa', $htmlWith);
+    }
 }
