@@ -311,7 +311,6 @@ Route::prefix('admin')->group(function () {
     Route::post('/bookings/{booking}/check-in', [BookingController::class, 'checkIn'])->name('bookings.check-in')->middleware('permission:bookings.checkin|manage reservations');
     Route::post('/bookings/{booking}/check-out', [BookingController::class, 'checkOut'])->name('bookings.check-out')->middleware('permission:bookings.checkout|manage reservations');
     Route::post('/bookings/{booking}/cancel', [BookingController::class, 'cancel'])->name('bookings.cancel')->middleware('permission:bookings.cancel|manage reservations');
-    Route::post('/bookings/{booking}/send-wa', [BookingController::class, 'sendInvoiceToWA'])->name('bookings.send-wa')->middleware('permission:bookings.send-wa|manage reservations');
 
     // Room Transfer
     Route::get('/bookings/{booking}/transfer/preview', [\App\Http\Controllers\RoomTransferController::class, 'preview'])->name('bookings.transfer.preview')->middleware('permission:bookings.transfer|manage reservations');
@@ -733,7 +732,7 @@ Route::prefix('admin')->group(function () {
     Route::post('assets/{asset}/stock-mutation', [AssetController::class, 'addStockMutation'])->name('assets.add-stock-mutation')->middleware('permission:manage system');
 
     // Tenant Management (Admin)
-    Route::prefix('tenants')->name('admin.tenants.')->middleware('permission:manage system|manage maintenance|manage tenants')->group(function () {
+    Route::prefix('tenants')->name('admin.tenants.')->middleware('permission:manage tenants|tenants.manage')->group(function () {
         Route::get('/', [App\Http\Controllers\TenantController::class, 'index'])->name('index');
         Route::get('/create', [App\Http\Controllers\TenantController::class, 'create'])->name('create');
         Route::post('/', [App\Http\Controllers\TenantController::class, 'store'])->name('store');
@@ -746,7 +745,7 @@ Route::prefix('admin')->group(function () {
     });
 
     // Tenant Billing Management (Admin)
-    Route::prefix('tenant-billings')->name('admin.tenant-billings.')->middleware('permission:manage system|manage maintenance|manage tenants')->group(function () {
+    Route::prefix('tenant-billings')->name('admin.tenant-billings.')->middleware('permission:manage tenants|tenants.billing')->group(function () {
         Route::get('/', [App\Http\Controllers\AdminTenantBillingController::class, 'index'])->name('index');
         Route::get('/generate', [App\Http\Controllers\AdminTenantBillingController::class, 'generateForm'])->name('generate');
         Route::post('/generate', [App\Http\Controllers\AdminTenantBillingController::class, 'generate'])->name('generate.store');
@@ -757,7 +756,7 @@ Route::prefix('admin')->group(function () {
     });
 
     // Tenant Monitoring (Admin)
-    Route::prefix('tenant-monitoring')->name('admin.tenant-monitoring.')->middleware('permission:manage system|manage maintenance|manage tenants')->group(function () {
+    Route::prefix('tenant-monitoring')->name('admin.tenant-monitoring.')->middleware('permission:manage tenants|tenants.monitoring')->group(function () {
         Route::get('/', [App\Http\Controllers\TenantMonitoringController::class, 'index'])->name('index');
         Route::get('/comparison', [App\Http\Controllers\TenantMonitoringController::class, 'comparison'])->name('comparison');
         Route::get('/{tenant}', [App\Http\Controllers\TenantMonitoringController::class, 'show'])->name('show');

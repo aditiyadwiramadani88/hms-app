@@ -499,24 +499,33 @@
                 @endcan
 
                 <!-- TENANT MANAGEMENT -->
-                @canany(['manage tenants', 'manage system', 'manage maintenance'])
+                @canany(['manage tenants', 'tenants.manage', 'tenants.billing', 'tenants.monitoring'])
+                @php
+                    $isTenantMenuRoute = request()->routeIs('admin.tenants.*', 'admin.tenant-billings.*', 'admin.tenant-monitoring.*');
+                @endphp
                 <li class="menu-title mt-2"><span><i class="ri-store-2-line me-1"></i>Tenant</span></li>
                 <li class="nav-item">
-                    <a class="nav-link menu-link" href="#sidebarTenant" data-bs-toggle="collapse" role="button" aria-expanded="false" aria-controls="sidebarTenant">
+                    <a class="nav-link menu-link {{ $isTenantMenuRoute ? 'active' : '' }}" href="#sidebarTenant" data-bs-toggle="collapse" role="button" aria-expanded="{{ $isTenantMenuRoute ? 'true' : 'false' }}" aria-controls="sidebarTenant">
                         <i class="ri-store-2-line"></i> <span>Tenant Management</span>
                         <span class="menu-arrow"></span>
                     </a>
-                    <div class="collapse menu-dropdown" id="sidebarTenant">
+                    <div class="collapse menu-dropdown {{ $isTenantMenuRoute ? 'show' : '' }}" id="sidebarTenant">
                         <ul class="nav nav-sm flex-column">
+                            @canany(['manage tenants', 'tenants.manage'])
                             <li class="nav-item">
-                                <a href="{{ route('admin.tenants.index') }}" class="nav-link">Daftar Tenant</a>
+                                <a href="{{ route('admin.tenants.index') }}" class="nav-link {{ request()->routeIs('admin.tenants.*') ? 'active' : '' }}">Daftar Tenant</a>
                             </li>
+                            @endcanany
+                            @canany(['manage tenants', 'tenants.billing'])
                             <li class="nav-item">
-                                <a href="{{ route('admin.tenant-billings.index') }}" class="nav-link">Billing Sewa</a>
+                                <a href="{{ route('admin.tenant-billings.index') }}" class="nav-link {{ request()->routeIs('admin.tenant-billings.*') ? 'active' : '' }}">Billing Sewa</a>
                             </li>
+                            @endcanany
+                            @canany(['manage tenants', 'tenants.monitoring'])
                             <li class="nav-item">
-                                <a href="{{ route('admin.tenant-monitoring.index') }}" class="nav-link">Monitoring Omzet</a>
+                                <a href="{{ route('admin.tenant-monitoring.index') }}" class="nav-link {{ request()->routeIs('admin.tenant-monitoring.*') ? 'active' : '' }}">Monitoring Omzet</a>
                             </li>
+                            @endcanany
                         </ul>
                     </div>
                 </li>

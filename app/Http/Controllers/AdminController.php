@@ -176,6 +176,7 @@ class AdminController extends Controller
         $permissions = \Spatie\Permission\Models\Permission::whereNotIn('name', [
             'bookings.edit.request',
             'bookings.edit.approve',
+            'bookings.send-wa',
         ])->orderBy('name')->get();
 
         // Group permissions by module for tree display
@@ -305,7 +306,6 @@ class AdminController extends Controller
             'bookings.invoice' => ['Front Office', 'Bookings'],
             'bookings.transfer' => ['Front Office', 'Bookings'],
             'bookings.extend' => ['Front Office', 'Bookings'],
-            'bookings.send-wa' => ['Front Office', 'Bookings'],
             // Housekeeping sub-groups
             'housekeeping.dashboard' => ['Housekeeping', null],
             'housekeeping.assign-staff' => ['Housekeeping', null],
@@ -317,6 +317,7 @@ class AdminController extends Controller
             'assets.manage' => ['Procurement & Assets', 'Assets'],
             'assets.categories' => ['Procurement & Assets', 'Assets'],
             // Tenants sub-groups
+            'manage tenants' => ['Tenants', null],
             'tenants.manage' => ['Tenants', null],
             'tenants.billing' => ['Tenants', null],
             'tenants.monitoring' => ['Tenants', null],
@@ -420,7 +421,6 @@ class AdminController extends Controller
             'bookings.invoice' => 'Print Invoice',
             'bookings.transfer' => 'Pindah Kamar',
             'bookings.extend' => 'Perpanjang Booking',
-            'bookings.send-wa' => 'Kirim WA Invoice',
             'manage housekeeping' => 'Manage Housekeeping (All Access)',
             'housekeeping.dashboard' => 'Dashboard',
             'housekeeping.assign-staff' => 'Assign Staff',
@@ -455,6 +455,7 @@ class AdminController extends Controller
             'procurement.purchases' => 'Purchases',
             'assets.manage' => 'Manage Assets',
             'assets.categories' => 'Asset Categories',
+            'manage tenants' => 'Tenants (All Access)',
             'tenants.manage' => 'Manage Tenants',
             'tenants.billing' => 'Billing Sewa',
             'tenants.monitoring' => 'Monitoring Omzet',
