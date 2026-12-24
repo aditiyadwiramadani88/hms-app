@@ -122,12 +122,23 @@
                                         <span class="badge {{ $meta['badge_class'] }} ms-1 fs-10">{{ $item->unit }}</span>
                                     </td>
                                     <td>
-                                        <span class="fs-15 fw-bold {{ $isLow ? 'text-danger' : 'text-dark' }}">
-                                            {{ number_format($item->stock) }}
-                                        </span>
-                                        <small class="text-muted">{{ $item->unit }}</small>
-                                        @if($isLow)
-                                            <span class="badge bg-danger-subtle text-danger ms-1 fs-10">Menipis</span>
+                                        <div>
+                                            <span class="fs-15 fw-bold {{ $isLow ? 'text-danger' : 'text-dark' }}">
+                                                {{ number_format($item->stock) }}
+                                            </span>
+                                            <small class="text-muted">{{ $item->unit }}</small>
+                                            @if($isLow)
+                                                <span class="badge bg-danger-subtle text-danger ms-1 fs-10">Menipis</span>
+                                            @endif
+                                        </div>
+                                        @if($item->warehouseStocks && $item->warehouseStocks->isNotEmpty())
+                                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                                @foreach($item->warehouseStocks as $ws)
+                                                    <span class="badge {{ ($ws->warehouse->type ?? '') === 'display' ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-light text-dark border' }} fs-10">
+                                                        {{ $ws->warehouse->name ?? 'Gudang' }}: {{ $ws->stock }}
+                                                    </span>
+                                                @endforeach
+                                            </div>
                                         @endif
                                     </td>
                                     <td>{{ number_format($item->min_stock) }}</td>
@@ -155,6 +166,9 @@
                                                 data-action="{{ route('ops.mutate', $item->id) }}">
                                                 <i class="ri-add-line me-1"></i> Tambah
                                             </button>
+                                            <a href="{{ route('inventory.show', $item->id) }}" class="btn btn-soft-info btn-sm" title="Mutasi & Transfer Antar Gudang">
+                                                <i class="ri-arrow-left-right-line me-1"></i> Mutasi
+                                            </a>
                                             @endif
                                         </div>
                                     </td>
@@ -307,6 +321,18 @@
                             <input type="number" name="min_stock" class="form-control" min="0" value="0">
                         </div>
                     </div>
+                    @if(isset($warehouses) && $warehouses->isNotEmpty())
+                    <div class="mb-3">
+                        <label class="form-label">Gudang Penempatan</label>
+                        <select name="warehouse_id" class="form-select">
+                            @foreach($warehouses as $wh)
+                                <option value="{{ $wh->id }}" {{ ($defaultWarehouseId ?? null) == $wh->id ? 'selected' : '' }}>
+                                    {{ $wh->name }} ({{ $wh->type === 'display' ? 'Etalase' : 'Gudang' }})
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    @endif
                     <div class="mb-3">
                         <label class="form-label">Harga Beli (Opsional, Rp)</label>
                         <input type="number" name="purchase_price" class="form-control" min="0" step="100" value="0">
@@ -386,6 +412,18 @@
                             @endif
                         </select>
                     </div>
+                    @if(isset($warehouses) && $warehouses->isNotEmpty())
+                    <div class="mb-3">
+                        <label class="form-label">Gudang</label>
+                        <select name="warehouse_id" id="mutate_warehouse_id" class="form-select">
+                            @foreach($warehouses as $wh)
+                                <option value="{{ $wh->id }}" {{ ($defaultWarehouseId ?? null) == $wh->id ? 'selected' : '' }}>
+                                    {{ $wh->name }} ({{ $wh->type === 'display' ? 'Etalase' : 'Gudang' }})
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    @endif
                     <div class="mb-3">
                         <label class="form-label">Jumlah <span class="text-danger">*</span></label>
                         <input type="number" name="quantity" id="mutate_quantity" class="form-control" min="1" value="1" required>

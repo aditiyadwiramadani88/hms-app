@@ -97,6 +97,145 @@ class Inventory extends Model
         return self::ITEM_TYPE_LABELS[$this->item_type ?? self::TYPE_PRODUK] ?? 'Produk';
     }
 
+    public function isOpsItem(): bool
+    {
+        return in_array($this->item_type, [self::TYPE_OPS, self::TYPE_OPS_GUDANG], true);
+    }
+
+    /**
+     * Resolve the default warehouse for an item type within a hotel.
+     * Ops / Ops Gudang items default to a storage warehouse (Gudang),
+     * while regular Produk items default to a display warehouse (Etalase).
+     */
+    public static function resolveDefaultWarehouse(?int $hotelId, ?string $itemType = null): ?Warehouse
+    {
+        $hotelId = $hotelId ?: (active_hotel_id() ?: 1);
+        $isOps = in_array($itemType, [self::TYPE_OPS, self::TYPE_OPS_GUDANG], true);
+
+        if ($isOps) {
+            return Warehouse::where('hotel_id', $hotelId)
+                ->where('type', 'storage')
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->first()
+                ?? Warehouse::where('hotel_id', $hotelId)
+                    ->where('type', 'storage')
+                    ->orderBy('id')
+                    ->first()
+                ?? Warehouse::where('hotel_id', $hotelId)
+                    ->where('is_active', true)
+                    ->orderBy('id')
+                    ->first()
+                ?? Warehouse::where('hotel_id', $hotelId)
+                    ->orderBy('id')
+                    ->first();
+        }
+
+        return Warehouse::where('hotel_id', $hotelId)
+            ->where('type', 'display')
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->first()
+            ?? Warehouse::where('hotel_id', $hotelId)
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->first()
+            ?? Warehouse::where('hotel_id', $hotelId)
+                ->orderBy('id')
+                ->first();
+    }
+
+    /**
+     * Ensure an Ops/Ops Gudang item's unallocated stock (e.g., from legacy purchases
+     * before warehouse tracking was enabled for Ops) is assigned to the default Gudang.
+     */
+    public function syncOpsWarehouseStock(): bool
+    {
+        if (!$this->isOpsItem()) {
+            return false;
+        }
+
+        $defaultWarehouse = static::resolveDefaultWarehouse($this->hotel_id, $this->item_type);
+        if (!$defaultWarehouse) {
+            return false;
+        }
+
+        $currentTotal = (int) $this->warehouseStocks()->sum('stock');
+        $unallocated = max(0, (int) $this->stock) - $currentTotal;
+        $changed = false;
+
+        if ($unallocated > 0) {
+            $stockRow = InventoryWarehouseStock::firstOrCreate(
+                ['inventory_id' => $this->id, 'warehouse_id' => $defaultWarehouse->id],
+                ['stock' => 0]
+            );
+            $stockRow->increment('stock', $unallocated);
+            $changed = true;
+        } elseif (!$this->warehouseStocks()->exists()) {
+            InventoryWarehouseStock::firstOrCreate(
+                ['inventory_id' => $this->id, 'warehouse_id' => $defaultWarehouse->id],
+                ['stock' => 0]
+            );
+            $changed = true;
+        }
+
+        // Remove stale 0-stock display rows on Ops items when a storage warehouse exists
+        if ($defaultWarehouse->type !== 'display') {
+            $deleted = $this->warehouseStocks()
+                ->where('stock', 0)
+                ->whereHas('warehouse', fn ($q) => $q->where('type', 'display'))
+                ->delete();
+            if ($deleted > 0) {
+                $changed = true;
+            }
+        }
+
+        return $changed;
+    }
+
+    /**
+     * Deduct quantity across warehouse stock rows, starting from preferred warehouse first,
+     * so sum(warehouseStocks.stock) stays in sync with inventories.stock.
+     */
+    public function deductWarehouseStock(int $quantity, ?int $preferredWarehouseId = null): void
+    {
+        $remaining = max(0, $quantity);
+        if ($remaining === 0) {
+            return;
+        }
+
+        if ($preferredWarehouseId) {
+            $preferred = InventoryWarehouseStock::where('inventory_id', $this->id)
+                ->where('warehouse_id', $preferredWarehouseId)
+                ->lockForUpdate()
+                ->first();
+
+            if ($preferred && $preferred->stock > 0) {
+                $take = min((int) $preferred->stock, $remaining);
+                $preferred->decrement('stock', $take);
+                $remaining -= $take;
+            }
+        }
+
+        if ($remaining > 0) {
+            $otherRows = InventoryWarehouseStock::where('inventory_id', $this->id)
+                ->when($preferredWarehouseId, fn ($q) => $q->where('warehouse_id', '!=', $preferredWarehouseId))
+                ->where('stock', '>', 0)
+                ->orderByDesc('stock')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($otherRows as $row) {
+                if ($remaining <= 0) {
+                    break;
+                }
+                $take = min((int) $row->stock, $remaining);
+                $row->decrement('stock', $take);
+                $remaining -= $take;
+            }
+        }
+    }
+
     public function mutations()
     {
         return $this->hasMany(InventoryMutation::class);

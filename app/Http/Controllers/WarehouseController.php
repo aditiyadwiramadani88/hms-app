@@ -13,9 +13,11 @@ class WarehouseController extends Controller
         $hotelId = active_hotel_id();
 
         // Auto-sync: ensure any inventory in this hotel that lacks warehouse stock records
-        // is initialized in the display warehouse (or first warehouse)
+        // is initialized in the default warehouse (storage Gudang for Ops, display Etalase for Produk)
         $displayWarehouse = Warehouse::where('hotel_id', $hotelId)->where('type', 'display')->first()
             ?? Warehouse::where('hotel_id', $hotelId)->first();
+        $storageWarehouse = \App\Models\Inventory::resolveDefaultWarehouse($hotelId, \App\Models\Inventory::TYPE_OPS)
+            ?? $displayWarehouse;
 
         if ($displayWarehouse) {
             $existingInventoryIdsWithStock = \App\Models\InventoryWarehouseStock::whereHas('warehouse', function ($q) use ($hotelId) {
@@ -27,13 +29,25 @@ class WarehouseController extends Controller
                 ->get();
 
             foreach ($missingInventories as $missingInv) {
-                \App\Models\InventoryWarehouseStock::firstOrCreate([
-                    'inventory_id' => $missingInv->id,
-                    'warehouse_id' => $displayWarehouse->id,
-                ], [
-                    'stock' => max(0, (int)$missingInv->stock),
-                ]);
+                $targetWh = $missingInv->isOpsItem() ? $storageWarehouse : $displayWarehouse;
+                if ($targetWh) {
+                    \App\Models\InventoryWarehouseStock::firstOrCreate([
+                        'inventory_id' => $missingInv->id,
+                        'warehouse_id' => $targetWh->id,
+                    ], [
+                        'stock' => max(0, (int) $missingInv->stock),
+                    ]);
+                }
             }
+        }
+
+        // Reconcile any Ops/Ops Gudang items with unallocated stock into the default storage warehouse
+        $opsItems = \App\Models\Inventory::where('hotel_id', $hotelId)
+            ->whereIn('item_type', [\App\Models\Inventory::TYPE_OPS, \App\Models\Inventory::TYPE_OPS_GUDANG])
+            ->where('stock', '>', 0)
+            ->get();
+        foreach ($opsItems as $opsItem) {
+            $opsItem->syncOpsWarehouseStock();
         }
 
         $warehouses = Warehouse::where('hotel_id', $hotelId)

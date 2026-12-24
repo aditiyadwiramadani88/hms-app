@@ -39,11 +39,17 @@ class PurchaseController extends Controller
      */
     public function create()
     {
+        $hotelId = active_hotel_id() ?: 1;
         $suppliers = Supplier::orderBy('name')->get();
-        $warehouses = Warehouse::where('hotel_id', active_hotel_id())->where('is_active', true)->orderBy('name')->get();
+        $warehouses = Warehouse::where('hotel_id', $hotelId)
+            ->where('is_active', true)
+            ->orderByRaw("CASE WHEN type = 'storage' THEN 0 ELSE 1 END")
+            ->orderBy('name')
+            ->get();
+        $defaultStorageWarehouseId = Inventory::resolveDefaultWarehouse($hotelId, Inventory::TYPE_OPS)?->id;
         $inventoryCategories = InventoryCategory::where('is_active', true)->orderBy('name')->get();
 
-        return view('purchases.create', compact('suppliers', 'warehouses', 'inventoryCategories'));
+        return view('purchases.create', compact('suppliers', 'warehouses', 'defaultStorageWarehouseId', 'inventoryCategories'));
     }
 
     /**
@@ -80,17 +86,25 @@ class PurchaseController extends Controller
                 $totalAmount += $lineSubtotal;
             }
 
+            $hotelId = active_hotel_id() ?: 1;
+            $isOpsCategory = in_array($validated['category'], [Purchase::CATEGORY_OPS, Purchase::CATEGORY_OPS_GUDANG], true);
+            $resolvedWarehouseId = !empty($validated['warehouse_id']) ? (int) $validated['warehouse_id'] : null;
+            if (!$resolvedWarehouseId && $isOpsCategory) {
+                $resolvedWarehouseId = Inventory::resolveDefaultWarehouse($hotelId, $validated['category'])?->id;
+            }
+
             $purchase = Purchase::create([
-                'hotel_id' => active_hotel_id() ?: 1,
+                'hotel_id' => $hotelId,
                 'supplier_id' => !empty($validated['supplier_id']) ? $validated['supplier_id'] : null,
                 'category' => $validated['category'],
                 'user_id' => Auth::id(),
                 'purchase_date' => $validated['purchase_date'],
                 'status' => $validated['status'],
-                'warehouse_id' => $validated['category'] === Purchase::CATEGORY_PRODUK ? ($validated['warehouse_id'] ?? null) : null,
+                'warehouse_id' => $resolvedWarehouseId,
                 'total_amount' => $totalAmount,
                 'purchase_number' => 'PO-' . date('Ymd') . '-' . Str::upper(Str::random(4)),
             ]);
+            $purchase->load('warehouse');
 
             foreach ($validated['items'] as $itemData) {
                 $qty = max(0.0001, (float) $itemData['quantity']);
@@ -118,29 +132,35 @@ class PurchaseController extends Controller
                 if ($purchase->status == 'received') {
                     $inventory = Inventory::find($itemData['inventory_id']);
                     if ($inventory) {
+                        if ($inventory->isOpsItem()) {
+                            $inventory->syncOpsWarehouseStock();
+                        }
+
                         $stockBefore = (int) $inventory->stock;
-                        $inventory->stock = $stockBefore + (int) round($qty);
+                        $addedQty = (int) round($qty);
+                        $inventory->stock = $stockBefore + $addedQty;
                         $inventory->purchase_price = $unitPrice;
                         $inventory->save();
 
-                        if ($purchase->category === Purchase::CATEGORY_PRODUK && $purchase->warehouse_id) {
+                        if ($purchase->warehouse_id) {
                             $warehouseStock = InventoryWarehouseStock::firstOrCreate(
                                 ['inventory_id' => $inventory->id, 'warehouse_id' => $purchase->warehouse_id],
                                 ['stock' => 0]
                             );
-                            $warehouseStock->increment('stock', $qty);
+                            $warehouseStock->increment('stock', $addedQty);
                         }
 
+                        $warehouseName = $purchase->warehouse?->name;
                         $destLabel = $purchase->category === Purchase::CATEGORY_PRODUK
-                            ? ($purchase->warehouse->name ?? 'Gudang')
-                            : $purchase->categoryLabel();
+                            ? ($warehouseName ?? 'Gudang')
+                            : ($warehouseName ? $purchase->categoryLabel() . ' (' . $warehouseName . ')' : $purchase->categoryLabel());
 
                         InventoryMutation::create([
                             'hotel_id' => $purchase->hotel_id,
                             'inventory_id' => $inventory->id,
                             'user_id' => Auth::id(),
                             'type' => 'in',
-                            'quantity' => (int) round($qty),
+                            'quantity' => $addedQty,
                             'stock_before' => $stockBefore,
                             'stock_after' => (int) $inventory->stock,
                             'notes' => 'From Purchase Order #' . $purchase->purchase_number . ' -> ' . $destLabel,
@@ -170,7 +190,7 @@ class PurchaseController extends Controller
      */
     public function show(Purchase $purchase)
     {
-        $purchase->load(['items.inventory', 'supplier', 'user']);
+        $purchase->load(['items.inventory', 'supplier', 'user', 'warehouse']);
         return view('purchases.show', compact('purchase'));
     }
 
@@ -180,8 +200,13 @@ class PurchaseController extends Controller
     public function edit(Purchase $purchase)
     {
         $purchase->load(['items.inventory', 'supplier', 'user', 'warehouse']);
-        $warehouses = Warehouse::where('hotel_id', $purchase->hotel_id)->where('is_active', true)->orderBy('name')->get();
-        return view('purchases.edit', compact('purchase', 'warehouses'));
+        $warehouses = Warehouse::where('hotel_id', $purchase->hotel_id)
+            ->where('is_active', true)
+            ->orderByRaw("CASE WHEN type = 'storage' THEN 0 ELSE 1 END")
+            ->orderBy('name')
+            ->get();
+        $defaultStorageWarehouseId = Inventory::resolveDefaultWarehouse($purchase->hotel_id, Inventory::TYPE_OPS)?->id;
+        return view('purchases.edit', compact('purchase', 'warehouses', 'defaultStorageWarehouseId'));
     }
 
     /**
@@ -203,24 +228,37 @@ class PurchaseController extends Controller
         try {
             DB::beginTransaction();
 
+            $resolvedWarehouseId = $request->filled('warehouse_id')
+                ? (int) $request->warehouse_id
+                : $purchase->warehouse_id;
+
+            if ($newStatus === 'received' && !$resolvedWarehouseId && !$isProduk) {
+                $resolvedWarehouseId = Inventory::resolveDefaultWarehouse($purchase->hotel_id, $purchase->category)?->id;
+            }
+
             $purchase->update([
                 'status' => $newStatus,
-                'warehouse_id' => ($newStatus === 'received' && $isProduk) ? $request->warehouse_id : $purchase->warehouse_id,
+                'warehouse_id' => $newStatus === 'received' ? $resolvedWarehouseId : $purchase->warehouse_id,
             ]);
+            $purchase->load('warehouse');
 
-            // When changing to 'received', add to inventory (+ chosen warehouse for produk)
+            // When changing to 'received', add to inventory (+ chosen/default warehouse)
             if ($newStatus === 'received' && $oldStatus !== 'received') {
                 $purchase->load('items');
                 foreach ($purchase->items as $item) {
                     $inventory = Inventory::find($item->inventory_id);
                     if ($inventory) {
+                        if ($inventory->isOpsItem()) {
+                            $inventory->syncOpsWarehouseStock();
+                        }
+
                         $stockBefore = (int) $inventory->stock;
                         $qty = (int) round($item->quantity);
                         $inventory->stock = $stockBefore + $qty;
                         $inventory->purchase_price = $item->price;
                         $inventory->save();
 
-                        if ($isProduk && $purchase->warehouse_id) {
+                        if ($purchase->warehouse_id) {
                             $warehouseStock = InventoryWarehouseStock::firstOrCreate(
                                 ['inventory_id' => $inventory->id, 'warehouse_id' => $purchase->warehouse_id],
                                 ['stock' => 0]
@@ -228,7 +266,10 @@ class PurchaseController extends Controller
                             $warehouseStock->increment('stock', $qty);
                         }
 
-                        $destLabel = $isProduk ? ($purchase->warehouse->name ?? 'Gudang') : $purchase->categoryLabel();
+                        $warehouseName = $purchase->warehouse?->name;
+                        $destLabel = $isProduk
+                            ? ($warehouseName ?? 'Gudang')
+                            : ($warehouseName ? $purchase->categoryLabel() . ' (' . $warehouseName . ')' : $purchase->categoryLabel());
 
                         InventoryMutation::create([
                             'hotel_id' => $purchase->hotel_id,

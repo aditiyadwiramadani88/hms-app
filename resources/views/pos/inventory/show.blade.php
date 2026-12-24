@@ -56,8 +56,8 @@
                                             </span>
                                         @endforeach
                                     @else
-                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
-                                            ETALASE: {{ $inventory->stock }}
+                                        <span class="badge {{ $inventory->isOpsItem() ? 'bg-light text-dark border' : 'bg-primary-subtle text-primary border border-primary-subtle' }}">
+                                            {{ $inventory->isOpsItem() ? 'GUDANG' : 'ETALASE' }}: {{ $inventory->stock }}
                                         </span>
                                     @endif
                                 </div>
@@ -96,18 +96,21 @@
                         </div>
 
                         {{-- Normal Warehouse Selection (In/Out/Adjustment) --}}
+                        @php
+                            $hasAnyWhStock = $inventory->warehouseStocks && $inventory->warehouseStocks->isNotEmpty();
+                        @endphp
                         <div class="mb-3" id="singleWarehouseGroup">
                             <label class="form-label">Gudang / Etalase</label>
                             <select name="warehouse_id" class="form-select">
                                 @foreach($warehouses as $wh)
                                     @php
-                                        $whStock = $inventory->warehouseStocks->where('warehouse_id', $wh->id)->first()?->stock;
-                                        if ($whStock === null && $wh->type === 'display') {
+                                        $whStock = $inventory->warehouseStocks->firstWhere('warehouse_id', $wh->id)?->stock;
+                                        if ($whStock === null && !$hasAnyWhStock && ($defaultWarehouseId ?? null) == $wh->id) {
                                             $whStock = $inventory->stock;
                                         }
                                     @endphp
-                                    <option value="{{ $wh->id }}">
-                                        {{ $wh->name }} {{ $wh->type === 'display' ? '(Etalase)' : '' }} (Stok: {{ $whStock ?? 0 }})
+                                    <option value="{{ $wh->id }}" {{ ($defaultWarehouseId ?? null) == $wh->id ? 'selected' : '' }}>
+                                        {{ $wh->name }} ({{ $wh->type === 'display' ? 'Etalase' : 'Gudang' }}) (Stok: {{ $whStock ?? 0 }})
                                     </option>
                                 @endforeach
                             </select>
@@ -121,14 +124,14 @@
                                     <option value="">-- Pilih Asal Mutasi --</option>
                                     @foreach($warehouses as $wh)
                                         @php
-                                            $whStock = $inventory->warehouseStocks->where('warehouse_id', $wh->id)->first()?->stock;
-                                            if ($whStock === null && $wh->type === 'display') {
+                                            $whStock = $inventory->warehouseStocks->firstWhere('warehouse_id', $wh->id)?->stock;
+                                            if ($whStock === null && !$hasAnyWhStock && ($defaultWarehouseId ?? null) == $wh->id) {
                                                 $whStock = $inventory->stock;
                                             }
                                             $avail = $whStock ?? 0;
                                         @endphp
                                         <option value="{{ $wh->id }}" data-stock="{{ $avail }}">
-                                            {{ $wh->name }} {{ $wh->type === 'display' ? '(Etalase)' : '' }} - Tersedia: {{ $avail }}
+                                            {{ $wh->name }} ({{ $wh->type === 'display' ? 'Etalase' : 'Gudang' }}) - Tersedia: {{ $avail }}
                                         </option>
                                     @endforeach
                                 </select>
@@ -140,7 +143,7 @@
                                     <option value="">-- Pilih Tujuan Mutasi --</option>
                                     @foreach($warehouses as $wh)
                                         <option value="{{ $wh->id }}">
-                                            {{ $wh->name }} {{ $wh->type === 'display' ? '(Etalase)' : '' }}
+                                            {{ $wh->name }} ({{ $wh->type === 'display' ? 'Etalase' : 'Gudang' }})
                                         </option>
                                     @endforeach
                                 </select>

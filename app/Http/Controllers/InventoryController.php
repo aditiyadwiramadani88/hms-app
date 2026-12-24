@@ -15,7 +15,7 @@ class InventoryController extends Controller
 
     public function index(Request $request)
     {
-        $query = Inventory::with(['inventoryCategory:id,name', 'warehouseStocks.warehouse:id,name,type'])
+        $query = Inventory::with(['inventoryCategory:id,name'])
             ->select('id', 'name', 'category_id', 'item_type', 'stock', 'min_stock', 'unit', 'price_per_unit', 'purchase_price', 'is_active');
 
         if ($request->filled('search')) {
@@ -32,7 +32,6 @@ class InventoryController extends Controller
 
         $inventories = $query->latest()->paginate(15);
         $categories = InventoryCategory::where('is_active', true)->orderBy('name')->get();
-        $warehouses = \App\Models\Warehouse::where('hotel_id', active_hotel_id())->get();
 
         $totalsBase = Inventory::where('hotel_id', active_hotel_id())
             ->when($request->filled('item_type'), fn($q) => $q->ofType($request->item_type));
@@ -45,7 +44,7 @@ class InventoryController extends Controller
 
         $isAdmin = $this->isAdminUser();
 
-        return view('pos.inventory.index', compact('inventories', 'categories', 'warehouses', 'totals', 'isAdmin'));
+        return view('pos.inventory.index', compact('inventories', 'categories', 'totals', 'isAdmin'));
     }
 
     public function create()
@@ -107,8 +106,8 @@ class InventoryController extends Controller
                         'notes' => 'Initial stock',
                     ]);
 
-                    if ($itemType === Inventory::TYPE_PRODUK) {
-                        $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', active_hotel_id())->first();
+                    if (in_array($itemType, [Inventory::TYPE_PRODUK, Inventory::TYPE_OPS, Inventory::TYPE_OPS_GUDANG], true)) {
+                        $defaultWarehouse = Inventory::resolveDefaultWarehouse($validated['hotel_id'], $itemType);
                         if ($defaultWarehouse) {
                             \App\Models\InventoryWarehouseStock::create([
                                 'inventory_id' => $inventory->id,
@@ -132,8 +131,19 @@ class InventoryController extends Controller
 
     public function show(Inventory $inventory)
     {
+        if ($inventory->isOpsItem()) {
+            $inventory->syncOpsWarehouseStock();
+        }
+
         $inventory->load(['warehouseStocks.warehouse']);
-        $warehouses = \App\Models\Warehouse::where('hotel_id', active_hotel_id() ?: ($inventory->hotel_id ?? 1))->get();
+        $hotelId = active_hotel_id() ?: ($inventory->hotel_id ?? 1);
+        $warehouses = \App\Models\Warehouse::where('hotel_id', $hotelId)
+            ->orderByRaw($inventory->isOpsItem()
+                ? "CASE WHEN type = 'storage' THEN 0 ELSE 1 END"
+                : "CASE WHEN type = 'display' THEN 0 ELSE 1 END")
+            ->orderBy('id')
+            ->get();
+        $defaultWarehouseId = Inventory::resolveDefaultWarehouse($hotelId, $inventory->item_type)?->id;
         $mutations = InventoryMutation::where('inventory_id', $inventory->id)
             ->with('user')
             ->latest()
@@ -141,7 +151,7 @@ class InventoryController extends Controller
 
         $isAdmin = $this->isAdminUser();
 
-        return view('pos.inventory.show', compact('inventory', 'mutations', 'warehouses', 'isAdmin'));
+        return view('pos.inventory.show', compact('inventory', 'mutations', 'warehouses', 'defaultWarehouseId', 'isAdmin'));
     }
 
     public function edit(Inventory $inventory)
@@ -216,15 +226,21 @@ class InventoryController extends Controller
                     'notes' => 'Stock adjustment via edit',
                 ]);
 
-                if ($inventory->item_type === Inventory::TYPE_PRODUK) {
-                    $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', $inventory->hotel_id)->first();
+                if (in_array($inventory->item_type, [Inventory::TYPE_PRODUK, Inventory::TYPE_OPS, Inventory::TYPE_OPS_GUDANG], true)) {
+                    if ($inventory->isOpsItem()) {
+                        $inventory->syncOpsWarehouseStock();
+                    }
+                    $defaultWarehouse = Inventory::resolveDefaultWarehouse($inventory->hotel_id, $inventory->item_type);
                     if ($defaultWarehouse) {
-                        $stockObj = \App\Models\InventoryWarehouseStock::firstOrCreate([
-                            'inventory_id' => $inventory->id,
-                            'warehouse_id' => $defaultWarehouse->id,
-                        ], ['stock' => 0]);
-                        
-                        $stockObj->increment('stock', $diff);
+                        if ($diff > 0) {
+                            $stockObj = \App\Models\InventoryWarehouseStock::firstOrCreate([
+                                'inventory_id' => $inventory->id,
+                                'warehouse_id' => $defaultWarehouse->id,
+                            ], ['stock' => 0]);
+                            $stockObj->increment('stock', $diff);
+                        } else {
+                            $inventory->deductWarehouseStock(abs($diff), $defaultWarehouse->id);
+                        }
                     }
                 }
             }
@@ -326,6 +342,10 @@ class InventoryController extends Controller
             ]);
 
             return \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $inventory) {
+                if ($inventory->isOpsItem()) {
+                    $inventory->syncOpsWarehouseStock();
+                }
+
                 if ($validated['type'] === 'transfer') {
                     $fromWh = \App\Models\Warehouse::findOrFail($validated['from_warehouse_id']);
                     $toWh = \App\Models\Warehouse::findOrFail($validated['to_warehouse_id']);
@@ -337,7 +357,8 @@ class InventoryController extends Controller
 
                     if (!$sourceStock) {
                         $hasAnyWarehouseStock = \App\Models\InventoryWarehouseStock::where('inventory_id', $inventory->id)->exists();
-                        $initialStock = (!$hasAnyWarehouseStock && $fromWh->type === 'display')
+                        $defaultWhId = Inventory::resolveDefaultWarehouse($inventory->hotel_id, $inventory->item_type)?->id;
+                        $initialStock = (!$hasAnyWarehouseStock && $fromWh->id === $defaultWhId)
                             ? max(0, (int) $inventory->stock)
                             : 0;
 
@@ -382,6 +403,8 @@ class InventoryController extends Controller
                         'user_id' => Auth::id() ?? auth()->id(),
                         'type' => 'transfer',
                         'quantity' => $validated['quantity'],
+                        'stock_before' => (int) $inventory->stock,
+                        'stock_after' => (int) $inventory->stock,
                         'notes' => "Mutasi dari {$fromWh->name} ke {$toWh->name}" . ($validated['notes'] ? " - {$validated['notes']}" : ''),
                         'reference_type' => \App\Models\WarehouseTransfer::class,
                         'reference_id' => $transfer->id,
@@ -390,7 +413,7 @@ class InventoryController extends Controller
                     return $this->ajaxOrRedirect('Mutasi stok berhasil disimpan.', route('inventory.show', $inventory), $mutation);
                 }
 
-                $oldStock = $inventory->stock;
+                $oldStock = (int) $inventory->stock;
 
                 if ($validated['type'] === 'in') {
                     $inventory->stock += $validated['quantity'];
@@ -409,37 +432,47 @@ class InventoryController extends Controller
 
                 $inventory->save();
 
-                $targetWarehouseId = $validated['warehouse_id'] ?? null;
+                $hotelId = active_hotel_id() ?: ($inventory->hotel_id ?? 1);
+                $targetWarehouseId = !empty($validated['warehouse_id']) ? (int) $validated['warehouse_id'] : null;
                 if (!$targetWarehouseId) {
-                    $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', active_hotel_id() ?: ($inventory->hotel_id ?? 1))->first();
-                    $targetWarehouseId = $defaultWarehouse?->id;
+                    $targetWarehouseId = Inventory::resolveDefaultWarehouse($hotelId, $inventory->item_type)?->id;
                 }
 
                 $targetWhName = '';
                 if ($targetWarehouseId) {
-                    $stockObj = \App\Models\InventoryWarehouseStock::firstOrCreate([
-                        'inventory_id' => $inventory->id,
-                        'warehouse_id' => $targetWarehouseId,
-                    ], ['stock' => 0]);
-                    
+                    $targetWarehouse = \App\Models\Warehouse::find($targetWarehouseId);
                     if ($validated['type'] === 'in') {
+                        $stockObj = \App\Models\InventoryWarehouseStock::firstOrCreate([
+                            'inventory_id' => $inventory->id,
+                            'warehouse_id' => $targetWarehouseId,
+                        ], ['stock' => 0]);
                         $stockObj->increment('stock', $validated['quantity']);
                     } elseif ($validated['type'] === 'out') {
-                        $stockObj->decrement('stock', min($stockObj->stock, $validated['quantity']));
+                        $inventory->deductWarehouseStock((int) $validated['quantity'], $targetWarehouseId);
                     } else {
-                        $diff = $inventory->stock - $oldStock;
-                        $stockObj->increment('stock', $diff);
+                        $diff = (int) $inventory->stock - $oldStock;
+                        if ($diff > 0) {
+                            $stockObj = \App\Models\InventoryWarehouseStock::firstOrCreate([
+                                'inventory_id' => $inventory->id,
+                                'warehouse_id' => $targetWarehouseId,
+                            ], ['stock' => 0]);
+                            $stockObj->increment('stock', $diff);
+                        } elseif ($diff < 0) {
+                            $inventory->deductWarehouseStock(abs($diff), $targetWarehouseId);
+                        }
                     }
-                    $targetWhName = " (" . ($stockObj->warehouse->name ?? 'Gudang') . ")";
+                    $targetWhName = " (" . ($targetWarehouse->name ?? 'Gudang') . ")";
                 }
 
                 $mutation = InventoryMutation::create([
-                    'hotel_id' => active_hotel_id() ?: ($inventory->hotel_id ?? 1),
+                    'hotel_id' => $hotelId,
                     'inventory_id' => $inventory->id,
                     'user_id' => Auth::id() ?? auth()->id(),
                     'type' => $validated['type'],
                     'quantity' => $validated['type'] === 'adjustment' ? $validated['quantity'] : abs($inventory->stock - $oldStock),
-                    'notes' => ($validated['notes'] ?? '') . $targetWhName,
+                    'stock_before' => $oldStock,
+                    'stock_after' => (int) $inventory->stock,
+                    'notes' => trim(($validated['notes'] ?? '') . $targetWhName),
                 ]);
 
                 return $this->ajaxOrRedirect('Mutation recorded successfully.', route('inventory.show', $inventory), $mutation);

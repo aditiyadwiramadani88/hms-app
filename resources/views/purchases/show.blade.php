@@ -52,6 +52,9 @@
                                     <span class="badge bg-danger-subtle text-danger">Cancelled</span>
                                 @endif
                             </p>
+                            @if($purchase->warehouse)
+                            <p class="text-muted mb-1"><strong>Gudang:</strong> {{ $purchase->warehouse->name }}</p>
+                            @endif
                              <p class="text-muted mb-0"><strong>Created By:</strong> {{ $purchase->user->name ?? 'N/A' }}</p>
                         </div>
                         <div class="col-md-4 text-md-end">

@@ -127,14 +127,16 @@
                             </select>
                         </div>
                         <div class="mb-3" id="warehouse_field" style="display: none;">
-                            <label for="warehouse_id" class="form-label">Penempatan / Gudang <span class="text-danger">*</span></label>
+                            <label for="warehouse_id" class="form-label">Penempatan / Gudang <span class="text-danger" id="warehouse_required_star">*</span></label>
                             <select class="form-select" name="warehouse_id" id="warehouse_id">
                                 <option value="">-- Pilih Gudang --</option>
                                 @foreach($warehouses as $wh)
-                                <option value="{{ $wh->id }}">{{ $wh->name }}</option>
+                                <option value="{{ $wh->id }}" data-type="{{ $wh->type }}" {{ old('warehouse_id') == $wh->id ? 'selected' : '' }}>
+                                    {{ $wh->name }} ({{ $wh->type === 'display' ? 'Etalase' : 'Gudang' }})
+                                </option>
                                 @endforeach
                             </select>
-                            <small class="text-muted">Wajib diisi kalau status langsung Received.</small>
+                            <small class="text-muted" id="warehouse_help_text">Wajib diisi kalau status langsung Received.</small>
                         </div>
                         <div class="d-grid gap-2">
                             <button type="submit" data-submit-protect="true" class="btn btn-primary">
@@ -231,7 +233,10 @@
             var categorySelect = document.getElementById('purchase_category');
             var warehouseField = document.getElementById('warehouse_field');
             var warehouseSelect = document.getElementById('warehouse_id');
+            var warehouseHelpText = document.getElementById('warehouse_help_text');
+            var warehouseRequiredStar = document.getElementById('warehouse_required_star');
             var searchCategoryLabel = document.getElementById('search_category_label');
+            var defaultStorageWarehouseId = @json($defaultStorageWarehouseId ?? null);
 
             const categoryLabels = {
                 produk: 'Produk',
@@ -242,15 +247,26 @@
             function toggleWarehouseField() {
                 var isReceived = statusSelect.value === 'received';
                 var isProduk = categorySelect.value === 'produk';
-                var needWh = isReceived && isProduk;
-                warehouseField.style.display = needWh ? '' : 'none';
-                warehouseSelect.required = needWh;
+                warehouseField.style.display = isReceived ? '' : 'none';
+                warehouseSelect.required = isReceived && isProduk;
+                if (warehouseRequiredStar) {
+                    warehouseRequiredStar.style.display = isProduk ? '' : 'none';
+                }
+                if (warehouseHelpText) {
+                    warehouseHelpText.textContent = 'Default masuk ke Gudang (nanti bisa dipindah ke Etalase / gudang lain).';
+                }
+                if (isReceived && !warehouseSelect.value && defaultStorageWarehouseId) {
+                    warehouseSelect.value = String(defaultStorageWarehouseId);
+                }
                 if (searchCategoryLabel) {
                     searchCategoryLabel.textContent = categoryLabels[categorySelect.value] || 'Produk';
                 }
             }
             statusSelect.addEventListener('change', toggleWarehouseField);
             categorySelect.addEventListener('change', function() {
+                if (!warehouseSelect.value && defaultStorageWarehouseId) {
+                    warehouseSelect.value = String(defaultStorageWarehouseId);
+                }
                 toggleWarehouseField();
                 $('#item_search').val(null).trigger('change');
             });

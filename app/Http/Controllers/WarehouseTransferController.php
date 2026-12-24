@@ -44,21 +44,37 @@ class WarehouseTransferController extends Controller
             ->get();
 
         $inventories = Inventory::where('hotel_id', $hotelId)
-            ->produkOnly()
+            ->where(function ($q) {
+                $q->whereIn('item_type', [Inventory::TYPE_PRODUK, Inventory::TYPE_OPS, Inventory::TYPE_OPS_GUDANG])
+                    ->orWhereNull('item_type');
+            })
+            ->excludeRental()
             ->with('warehouseStocks')
             ->orderBy('name')
             ->get();
 
+        $anyOpsSynced = false;
+        foreach ($inventories as $inv) {
+            if ($inv->isOpsItem() && $inv->syncOpsWarehouseStock()) {
+                $anyOpsSynced = true;
+            }
+        }
+        if ($anyOpsSynced) {
+            $inventories->load('warehouseStocks');
+        }
+
         // Build per-warehouse available stock map so UI shows real stock in the selected source warehouse
         $warehouseStockMap = [];
         $primaryDisplayId = $sourceWarehouses->firstWhere('type', 'display')?->id;
+        $primaryStorageId = Inventory::resolveDefaultWarehouse($hotelId, Inventory::TYPE_OPS)?->id;
         foreach ($sourceWarehouses as $wh) {
             $warehouseStockMap[$wh->id] = [];
             foreach ($inventories as $inv) {
                 $stockRow = $inv->warehouseStocks->firstWhere('warehouse_id', $wh->id);
+                $fallbackWhId = $inv->isOpsItem() ? $primaryStorageId : $primaryDisplayId;
                 if ($stockRow !== null) {
                     $qty = max(0, (int) $stockRow->stock);
-                } elseif ($inv->warehouseStocks->isEmpty() && $wh->id === $primaryDisplayId) {
+                } elseif ($inv->warehouseStocks->isEmpty() && $wh->id === $fallbackWhId) {
                     $qty = max(0, (int) $inv->stock);
                 } else {
                     $qty = 0;
@@ -127,6 +143,10 @@ class WarehouseTransferController extends Controller
             foreach ($aggregatedItems as $inventoryId => $quantity) {
                 $inventory = Inventory::findOrFail($inventoryId);
 
+                if ($inventory->isOpsItem()) {
+                    $inventory->syncOpsWarehouseStock();
+                }
+
                 $sourceStock = InventoryWarehouseStock::where('inventory_id', $inventory->id)
                     ->where('warehouse_id', $request->from_warehouse_id)
                     ->lockForUpdate()
@@ -134,7 +154,8 @@ class WarehouseTransferController extends Controller
 
                 if (!$sourceStock) {
                     $hasAnyWarehouseStock = InventoryWarehouseStock::where('inventory_id', $inventory->id)->exists();
-                    $initialStock = (!$hasAnyWarehouseStock && $fromWarehouse->type === 'display')
+                    $defaultWhId = Inventory::resolveDefaultWarehouse($inventory->hotel_id, $inventory->item_type)?->id;
+                    $initialStock = (!$hasAnyWarehouseStock && $fromWarehouse->id === $defaultWhId)
                         ? max(0, (int) $inventory->stock)
                         : 0;
 
@@ -150,6 +171,7 @@ class WarehouseTransferController extends Controller
                 }
 
                 $sourceStock->decrement('stock', $quantity);
+                $stockBefore = (int) $inventory->stock;
 
                 if ($isCrossBranch) {
                     $inventory->decrement('stock', $quantity);
@@ -199,6 +221,8 @@ class WarehouseTransferController extends Controller
                     'user_id' => Auth::id() ?? auth()->id(),
                     'type' => 'transfer',
                     'quantity' => $quantity,
+                    'stock_before' => $stockBefore,
+                    'stock_after' => (int) $inventory->fresh()->stock,
                     'notes' => "Mutasi dari {$fromWarehouse->name} ke {$targetWarehouse->name}" . ($request->notes ? " - {$request->notes}" : ''),
                     'reference_type' => WarehouseTransfer::class,
                     'reference_id' => $transfer->id,

@@ -8,9 +8,12 @@ use App\Http\Controllers\PurchaseController;
 use App\Models\Hotel;
 use App\Models\Inventory;
 use App\Models\InventoryMutation;
+use App\Models\InventoryWarehouseStock;
 use App\Models\Purchase;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Models\Warehouse;
+use App\Http\Controllers\WarehouseTransferController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -134,6 +137,18 @@ class OpsInventoryAndPurchaseTest extends TestCase
         $this->assertNull($purchase->supplier_id);
         $this->assertEquals(Purchase::CATEGORY_OPS, $purchase->category);
         $this->assertEquals(15, $opsItem->fresh()->stock);
+
+        // Purchase for Ops must default to a storage warehouse (Gudang) and record warehouse stock there
+        $defaultStorage = Inventory::resolveDefaultWarehouse($hotel->id, Inventory::TYPE_OPS);
+        $this->assertNotNull($defaultStorage);
+        $this->assertEquals('storage', $defaultStorage->type);
+        $this->assertEquals($defaultStorage->id, $purchase->warehouse_id);
+        $this->assertEquals(
+            15,
+            InventoryWarehouseStock::where('inventory_id', $opsItem->id)
+                ->where('warehouse_id', $defaultStorage->id)
+                ->value('stock')
+        );
 
         $mutation = InventoryMutation::where('inventory_id', $opsItem->id)->latest('id')->first();
         $this->assertEquals('in', $mutation->type);
@@ -292,5 +307,210 @@ class OpsInventoryAndPurchaseTest extends TestCase
         ]), $cleanItem);
         $this->assertEquals(302, $res->getStatusCode());
         $this->assertEquals(8, $cleanItem->fresh()->stock);
+    }
+
+    public function test_ops_legacy_stock_reconciles_to_default_gudang_and_supports_mutation_and_transfer(): void
+    {
+        [$hotel] = $this->authSetup();
+
+        $defaultStorage = Inventory::resolveDefaultWarehouse($hotel->id, Inventory::TYPE_OPS);
+        $this->assertNotNull($defaultStorage);
+        $this->assertEquals('storage', $defaultStorage->type);
+
+        $secondGudang = Warehouse::withoutGlobalScopes()->create([
+            'hotel_id' => $hotel->id,
+            'name' => 'GUDANG CADANGAN OPS TEST',
+            'type' => 'storage',
+            'is_active' => true,
+        ]);
+
+        $etalase = Warehouse::where('hotel_id', $hotel->id)->where('type', 'display')->first()
+            ?? Warehouse::withoutGlobalScopes()->create([
+                'hotel_id' => $hotel->id,
+                'name' => 'ETALASE TEST',
+                'type' => 'display',
+                'is_active' => true,
+            ]);
+
+        // Reproduce legacy state: stock=23 from Ops PO, stale ETALASE=0 row
+        $opsItem = Inventory::create([
+            'hotel_id' => $hotel->id,
+            'name' => 'AIR MINERAL AMENITIES TEST ' . uniqid(),
+            'item_type' => Inventory::TYPE_OPS,
+            'category' => 'supply',
+            'stock' => 23,
+            'min_stock' => 5,
+            'unit' => 'pcs',
+            'purchase_price' => 0,
+            'price_per_unit' => 0,
+            'is_active' => true,
+        ]);
+        InventoryWarehouseStock::create([
+            'inventory_id' => $opsItem->id,
+            'warehouse_id' => $etalase->id,
+            'stock' => 0,
+        ]);
+
+        // Syncing reconciles 23 pcs into default storage Gudang and removes stale ETALASE: 0
+        $opsItem->syncOpsWarehouseStock();
+        $this->assertEquals(
+            23,
+            InventoryWarehouseStock::where('inventory_id', $opsItem->id)
+                ->where('warehouse_id', $defaultStorage->id)
+                ->value('stock')
+        );
+        $this->assertFalse(
+            InventoryWarehouseStock::where('inventory_id', $opsItem->id)
+                ->where('warehouse_id', $etalase->id)
+                ->exists()
+        );
+
+        // Add stock directly into second Gudang via InventoryController::mutation()
+        $invController = app(InventoryController::class);
+        $inRes = $invController->mutation(Request::create('/admin/inventory/' . $opsItem->id . '/mutation', 'POST', [
+            'type' => 'in',
+            'warehouse_id' => $secondGudang->id,
+            'quantity' => 7,
+            'notes' => 'Tambah ke gudang cadangan',
+        ]), $opsItem);
+        $this->assertEquals(302, $inRes->getStatusCode());
+        $this->assertEquals(30, $opsItem->fresh()->stock);
+        $this->assertEquals(
+            7,
+            InventoryWarehouseStock::where('inventory_id', $opsItem->id)
+                ->where('warehouse_id', $secondGudang->id)
+                ->value('stock')
+        );
+
+        // Transfer 10 pcs from default Gudang to second Gudang via InventoryController::mutation()
+        $transferRes = $invController->mutation(Request::create('/admin/inventory/' . $opsItem->id . '/mutation', 'POST', [
+            'type' => 'transfer',
+            'from_warehouse_id' => $defaultStorage->id,
+            'to_warehouse_id' => $secondGudang->id,
+            'quantity' => 10,
+            'notes' => 'Pindah ke gudang cadangan',
+        ]), $opsItem->fresh());
+        $this->assertEquals(302, $transferRes->getStatusCode());
+        $this->assertEquals(30, $opsItem->fresh()->stock);
+        $this->assertEquals(
+            13,
+            InventoryWarehouseStock::where('inventory_id', $opsItem->id)
+                ->where('warehouse_id', $defaultStorage->id)
+                ->value('stock')
+        );
+        $this->assertEquals(
+            17,
+            InventoryWarehouseStock::where('inventory_id', $opsItem->id)
+                ->where('warehouse_id', $secondGudang->id)
+                ->value('stock')
+        );
+
+        // Transfer 5 pcs back via WarehouseTransferController (Mutasi Lintas Gudang)
+        $wtRes = app(WarehouseTransferController::class)->store(Request::create('/admin/warehouse-transfers', 'POST', [
+            'from_warehouse_id' => $secondGudang->id,
+            'to_warehouse_id' => $defaultStorage->id,
+            'notes' => 'Kembalikan ke gudang utama',
+            'items' => [
+                ['inventory_id' => $opsItem->id, 'quantity' => 5],
+            ],
+        ]));
+        $this->assertEquals(302, $wtRes->getStatusCode());
+        $this->assertNull(session('error'));
+        $this->assertEquals(
+            18,
+            InventoryWarehouseStock::where('inventory_id', $opsItem->id)
+                ->where('warehouse_id', $defaultStorage->id)
+                ->value('stock')
+        );
+        $this->assertEquals(
+            12,
+            InventoryWarehouseStock::where('inventory_id', $opsItem->id)
+                ->where('warehouse_id', $secondGudang->id)
+                ->value('stock')
+        );
+    }
+
+    public function test_sync_warehouse_stock_command_reconciles_unallocated_ops_and_po(): void
+    {
+        [$hotel, $user] = $this->authSetup();
+
+        $defaultStorage = Inventory::resolveDefaultWarehouse($hotel->id, Inventory::TYPE_OPS);
+        $this->assertNotNull($defaultStorage);
+
+        $etalase = Warehouse::where('hotel_id', $hotel->id)->where('type', 'display')->first()
+            ?? Warehouse::withoutGlobalScopes()->create([
+                'hotel_id' => $hotel->id,
+                'name' => 'ETALASE CMD TEST',
+                'type' => 'display',
+                'is_active' => true,
+            ]);
+
+        $opsItem = Inventory::create([
+            'hotel_id' => $hotel->id,
+            'name' => 'CMD AIR MINERAL TEST ' . uniqid(),
+            'item_type' => Inventory::TYPE_OPS,
+            'category' => 'supply',
+            'stock' => 23,
+            'min_stock' => 5,
+            'unit' => 'pcs',
+            'purchase_price' => 0,
+            'price_per_unit' => 0,
+            'is_active' => true,
+        ]);
+        InventoryWarehouseStock::create([
+            'inventory_id' => $opsItem->id,
+            'warehouse_id' => $etalase->id,
+            'stock' => 0,
+        ]);
+
+        $po = Purchase::create([
+            'hotel_id' => $hotel->id,
+            'supplier_id' => null,
+            'category' => Purchase::CATEGORY_OPS,
+            'user_id' => $user->id,
+            'purchase_date' => now()->format('Y-m-d'),
+            'status' => 'received',
+            'warehouse_id' => null,
+            'total_amount' => 0,
+            'purchase_number' => 'PO-CMD-' . uniqid(),
+        ]);
+        \App\Models\PurchaseItem::create([
+            'purchase_id' => $po->id,
+            'inventory_id' => $opsItem->id,
+            'quantity' => 23,
+            'price' => 0,
+            'subtotal' => 0,
+        ]);
+
+        // Dry run must not mutate DB
+        $this->artisan('inventory:sync-warehouse-stock', [
+            '--inventory' => $opsItem->id,
+            '--dry-run' => true,
+        ])->assertExitCode(0);
+
+        $this->assertNull($po->fresh()->warehouse_id);
+        $this->assertNull(
+            InventoryWarehouseStock::where('inventory_id', $opsItem->id)
+                ->where('warehouse_id', $defaultStorage->id)
+                ->first()
+        );
+
+        // Actual run reconciles PO warehouse_id, adds 23 to default Gudang, removes ETALASE: 0
+        $this->artisan('inventory:sync-warehouse-stock', [
+            '--inventory' => $opsItem->id,
+        ])->assertExitCode(0);
+
+        $this->assertEquals($defaultStorage->id, $po->fresh()->warehouse_id);
+        $this->assertEquals(
+            23,
+            InventoryWarehouseStock::where('inventory_id', $opsItem->id)
+                ->where('warehouse_id', $defaultStorage->id)
+                ->value('stock')
+        );
+        $this->assertFalse(
+            InventoryWarehouseStock::where('inventory_id', $opsItem->id)
+                ->where('warehouse_id', $etalase->id)
+                ->exists()
+        );
     }
 }

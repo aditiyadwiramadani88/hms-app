@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Inventory;
 use App\Models\InventoryMutation;
+use App\Models\InventoryWarehouseStock;
+use App\Models\Warehouse;
 use App\Traits\AjaxResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -60,10 +62,28 @@ class OpsInventoryController extends Controller
 
         $itemsQuery = Inventory::where('hotel_id', $hotelId)
             ->ofType($scope)
+            ->with('warehouseStocks.warehouse:id,name,type')
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', '%' . $request->search . '%'))
             ->orderBy('name');
 
         $items = $itemsQuery->get();
+
+        $anySynced = false;
+        foreach ($items as $item) {
+            if ($item->syncOpsWarehouseStock()) {
+                $anySynced = true;
+            }
+        }
+        if ($anySynced) {
+            $items->load('warehouseStocks.warehouse:id,name,type');
+        }
+
+        $warehouses = Warehouse::where('hotel_id', $hotelId)
+            ->where('is_active', true)
+            ->orderByRaw("CASE WHEN type = 'storage' THEN 0 ELSE 1 END")
+            ->orderBy('id')
+            ->get();
+        $defaultWarehouseId = Inventory::resolveDefaultWarehouse($hotelId, $scope)?->id;
 
         $summary = [
             'total_items' => $items->count(),
@@ -85,7 +105,7 @@ class OpsInventoryController extends Controller
 
         $isAdmin = $this->isAdminUser();
 
-        return view('ops.inventory.index', compact('items', 'mutations', 'summary', 'meta', 'isAdmin'));
+        return view('ops.inventory.index', compact('items', 'mutations', 'summary', 'meta', 'isAdmin', 'warehouses', 'defaultWarehouseId'));
     }
 
     protected function storeForScope(Request $request, string $scope)
@@ -98,6 +118,7 @@ class OpsInventoryController extends Controller
             'stock' => 'nullable|integer|min:0',
             'min_stock' => 'nullable|integer|min:0',
             'purchase_price' => 'nullable|numeric|min:0',
+            'warehouse_id' => 'nullable|exists:warehouses,id',
             'notes' => 'nullable|string|max:500',
         ]);
 
@@ -125,6 +146,17 @@ class OpsInventoryController extends Controller
                     'is_refundable' => false,
                     'deposit_amount' => 0,
                 ]);
+
+                $targetWarehouseId = !empty($validated['warehouse_id'])
+                    ? (int) $validated['warehouse_id']
+                    : Inventory::resolveDefaultWarehouse($hotelId, $scope)?->id;
+
+                if ($targetWarehouseId) {
+                    InventoryWarehouseStock::firstOrCreate(
+                        ['inventory_id' => $item->id, 'warehouse_id' => $targetWarehouseId],
+                        ['stock' => 0]
+                    )->update(['stock' => $initialStock]);
+                }
 
                 if ($initialStock > 0) {
                     InventoryMutation::create([
@@ -215,6 +247,7 @@ class OpsInventoryController extends Controller
         $validated = $request->validate([
             'type' => 'required|in:in,out',
             'quantity' => 'required|integer|min:1',
+            'warehouse_id' => 'nullable|exists:warehouses,id',
             'reason' => ($requireReason ? 'required' : 'nullable') . '|string|max:500',
         ], [
             'reason.required' => 'Alasan/keterangan pengurangan wajib diisi (misal: buat piket).',
@@ -227,8 +260,13 @@ class OpsInventoryController extends Controller
         try {
             $mutation = DB::transaction(function () use ($inventory, $validated) {
                 $locked = Inventory::whereKey($inventory->id)->lockForUpdate()->firstOrFail();
+                $locked->syncOpsWarehouseStock();
+
                 $stockBefore = (int) $locked->stock;
                 $qty = (int) $validated['quantity'];
+                $targetWarehouseId = !empty($validated['warehouse_id'])
+                    ? (int) $validated['warehouse_id']
+                    : Inventory::resolveDefaultWarehouse($locked->hotel_id, $locked->item_type)?->id;
 
                 if ($validated['type'] === 'out') {
                     if ($stockBefore < $qty) {
@@ -241,6 +279,17 @@ class OpsInventoryController extends Controller
 
                 $locked->stock = $stockAfter;
                 $locked->save();
+
+                if ($targetWarehouseId) {
+                    if ($validated['type'] === 'in') {
+                        InventoryWarehouseStock::firstOrCreate(
+                            ['inventory_id' => $locked->id, 'warehouse_id' => $targetWarehouseId],
+                            ['stock' => 0]
+                        )->increment('stock', $qty);
+                    } else {
+                        $locked->deductWarehouseStock($qty, $targetWarehouseId);
+                    }
+                }
 
                 return InventoryMutation::create([
                     'hotel_id' => $locked->hotel_id ?: (active_hotel_id() ?: 1),

@@ -93,24 +93,30 @@
                                 <small class="text-muted mt-2 d-block">Received purchase orders cannot be changed back to draft.</small>
                             @endif
                         </div>
-                        @if(($purchase->category ?? 'produk') === 'produk')
-                            @if($purchase->status == 'received')
-                            <div class="mb-3">
-                                <label class="form-label">Penempatan / Gudang</label>
-                                <input type="text" class="form-control" value="{{ $purchase->warehouse->name ?? '-' }}" readonly>
-                            </div>
-                            @else
-                            <div class="mb-3" id="warehouse_field">
-                                <label for="warehouse_id" class="form-label">Penempatan / Gudang <span class="text-danger">*</span></label>
-                                <select class="form-select" name="warehouse_id" id="warehouse_id">
-                                    <option value="">-- Pilih Gudang --</option>
-                                    @foreach($warehouses as $wh)
-                                    <option value="{{ $wh->id }}">{{ $wh->name }}</option>
-                                    @endforeach
-                                </select>
-                                <small class="text-muted">Wajib diisi saat status diubah ke Received.</small>
-                            </div>
-                            @endif
+                        @php
+                            $isProdukCategory = ($purchase->category ?? 'produk') === 'produk';
+                            $selectedWhId = old('warehouse_id', $purchase->warehouse_id ?: ($defaultStorageWarehouseId ?? null));
+                        @endphp
+                        @if($purchase->status == 'received')
+                        <div class="mb-3">
+                            <label class="form-label">Penempatan / Gudang</label>
+                            <input type="text" class="form-control" value="{{ $purchase->warehouse->name ?? '-' }}" readonly>
+                        </div>
+                        @else
+                        <div class="mb-3" id="warehouse_field">
+                            <label for="warehouse_id" class="form-label">Penempatan / Gudang @if($isProdukCategory)<span class="text-danger">*</span>@endif</label>
+                            <select class="form-select" name="warehouse_id" id="warehouse_id">
+                                <option value="">-- Pilih Gudang --</option>
+                                @foreach($warehouses as $wh)
+                                <option value="{{ $wh->id }}" {{ (string) $selectedWhId === (string) $wh->id ? 'selected' : '' }}>
+                                    {{ $wh->name }} ({{ $wh->type === 'display' ? 'Etalase' : 'Gudang' }})
+                                </option>
+                                @endforeach
+                            </select>
+                            <small class="text-muted">
+                                Default masuk ke Gudang saat status diubah ke Received (nanti bisa dipindah ke Etalase / gudang lain).
+                            </small>
+                        </div>
                         @endif
                         <div class="d-grid gap-2">
                             <button type="submit" data-submit-protect="true" class="btn btn-primary" {{ $purchase->status == 'received' ? 'disabled' : '' }}>
@@ -135,11 +141,17 @@
             var warehouseField = document.getElementById('warehouse_field');
             var warehouseSelect = document.getElementById('warehouse_id');
 
+            var isProdukCategory = @json(($purchase->category ?? 'produk') === 'produk');
+            var defaultStorageWarehouseId = @json($defaultStorageWarehouseId ?? null);
+
             function toggleWarehouseField() {
                 if (!warehouseField || !warehouseSelect) return;
                 var isReceived = statusSelect.value === 'received';
                 warehouseField.style.display = isReceived ? '' : 'none';
-                warehouseSelect.required = isReceived;
+                warehouseSelect.required = isReceived && isProdukCategory;
+                if (isReceived && !warehouseSelect.value && defaultStorageWarehouseId) {
+                    warehouseSelect.value = String(defaultStorageWarehouseId);
+                }
             }
 
             statusSelect.addEventListener('change', toggleWarehouseField);
