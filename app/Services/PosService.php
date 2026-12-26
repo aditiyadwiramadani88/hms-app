@@ -113,27 +113,25 @@ class PosService
                     'subtotal' => $itemSubtotal,
                 ]);
 
-                // Decrement inventory if linked (tracks available rental stock)
+                // Decrement inventory if linked
                 if (isset($item['inventory_id'])) {
                     $inventory = Inventory::find($item['inventory_id']);
                     if ($inventory) {
-                        $this->updateInventory($inventory, $quantity);
-
-                        // Also decrement display/default warehouse stock if exists
-                        $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', $inventory->hotel_id)
-                            ->where('type', 'display')
-                            ->first() ?? \App\Models\Warehouse::where('hotel_id', $inventory->hotel_id)->first();
-                        if ($defaultWarehouse) {
-                            $whStock = \App\Models\InventoryWarehouseStock::where('inventory_id', $inventory->id)
-                                ->where('warehouse_id', $defaultWarehouse->id)
-                                ->first();
-                            if ($whStock && $whStock->stock >= $quantity) {
-                                $whStock->decrement('stock', $quantity);
-                            }
-                        }
-
-                        // Log mutation for rental
                         if (($data['order_type'] ?? '') === 'rental') {
+                            $this->updateInventory($inventory, $quantity);
+
+                            $defaultWarehouse = \App\Models\Warehouse::where('hotel_id', $inventory->hotel_id)
+                                ->where('type', 'display')
+                                ->first() ?? \App\Models\Warehouse::where('hotel_id', $inventory->hotel_id)->first();
+                            if ($defaultWarehouse) {
+                                $whStock = \App\Models\InventoryWarehouseStock::where('inventory_id', $inventory->id)
+                                    ->where('warehouse_id', $defaultWarehouse->id)
+                                    ->first();
+                                if ($whStock && $whStock->stock >= $quantity) {
+                                    $whStock->decrement('stock', $quantity);
+                                }
+                            }
+
                             \App\Models\InventoryMutation::create([
                                 'hotel_id' => $inventory->hotel_id,
                                 'inventory_id' => $inventory->id,
@@ -144,6 +142,14 @@ class PosService
                                 'reference_type' => PosOrder::class,
                                 'reference_id' => $order->id,
                             ]);
+                        } else {
+                            // Regular POS sale: strictly deduct from Etalase (display) stock only
+                            $inventory->deductEtalaseStock((int) $quantity);
+                            \App\Models\AuditLog::log(
+                                'inventory.decremented',
+                                "Inventory decremented from Etalase: {$inventory->name} ({$quantity} {$inventory->unit}). Etalase remaining: {$inventory->etalaseStock()}",
+                                $inventory
+                            );
                         }
                     }
                 }
@@ -320,24 +326,7 @@ class PosService
             return;
         }
 
-        $inventory->increment('stock', $item->quantity);
-
-        $defaultWarehouse = \App\Models\Warehouse::withoutGlobalScopes()
-            ->where('hotel_id', $inventory->hotel_id)
-            ->where('type', 'display')
-            ->first()
-            ?? \App\Models\Warehouse::withoutGlobalScopes()
-                ->where('hotel_id', $inventory->hotel_id)
-                ->first();
-
-        if ($defaultWarehouse) {
-            $whStock = \App\Models\InventoryWarehouseStock::where('inventory_id', $inventory->id)
-                ->where('warehouse_id', $defaultWarehouse->id)
-                ->first();
-            if ($whStock) {
-                $whStock->increment('stock', $item->quantity);
-            }
-        }
+        $inventory->restoreEtalaseStock((int) $item->quantity);
     }
 
     /**
@@ -645,11 +634,20 @@ class PosService
                 'subtotal' => $subtotal,
             ]);
 
-            // Decrement inventory
+            // Decrement inventory (from Etalase for regular POS orders)
             if (isset($itemData['inventory_id'])) {
                 $inventory = Inventory::find($itemData['inventory_id']);
                 if ($inventory) {
-                    $this->updateInventory($inventory, $quantity);
+                    if ($order->order_type === 'rental') {
+                        $this->updateInventory($inventory, $quantity);
+                    } else {
+                        $inventory->deductEtalaseStock((int) $quantity);
+                        \App\Models\AuditLog::log(
+                            'inventory.decremented',
+                            "Inventory decremented from Etalase: {$inventory->name} ({$quantity} {$inventory->unit}). Etalase remaining: {$inventory->etalaseStock()}",
+                            $inventory
+                        );
+                    }
                 }
             }
 

@@ -1272,29 +1272,32 @@
                                         </thead>
                                         <tbody id="posModalProductList">
                                             @forelse($posInventoryItems ?? [] as $pItem)
+                                            @php
+                                                $etalaseStock = $pItem->etalaseStock();
+                                            @endphp
                                             <tr class="pos-modal-row" data-name="{{ strtolower($pItem->name) }}">
                                                 <td class="ps-3">
                                                     <div class="fw-medium">{{ $pItem->name }}</div>
-                                                    <small class="text-muted">Stok: {{ $pItem->stock }}</small>
+                                                    <small class="text-muted">Stok Etalase: {{ $etalaseStock }}</small>
                                                 </td>
                                                 <td class="text-end fw-semibold">Rp {{ number_format($pItem->price_per_unit, 0, ',', '.') }}</td>
                                                 <td class="text-center">
-                                                    <input type="number" class="form-control form-control-sm text-center pos-pick-qty" value="1" min="1" max="{{ max(1, (int) $pItem->stock) }}" {{ $pItem->stock <= 0 ? 'disabled' : '' }}>
+                                                    <input type="number" class="form-control form-control-sm text-center pos-pick-qty" value="1" min="1" max="{{ max(1, $etalaseStock) }}" {{ $etalaseStock <= 0 ? 'disabled' : '' }}>
                                                 </td>
                                                 <td class="text-center">
                                                     <button type="button" class="btn btn-sm btn-soft-primary btn-pos-add-cart"
                                                         data-id="{{ $pItem->id }}"
                                                         data-name="{{ $pItem->name }}"
                                                         data-price="{{ (float) $pItem->price_per_unit }}"
-                                                        data-stock="{{ (int) $pItem->stock }}"
-                                                        {{ $pItem->stock <= 0 ? 'disabled' : '' }}>
+                                                        data-stock="{{ $etalaseStock }}"
+                                                        {{ $etalaseStock <= 0 ? 'disabled' : '' }}>
                                                         <i class="ri-add-line"></i>
                                                     </button>
                                                 </td>
                                             </tr>
                                             @empty
                                             <tr>
-                                                <td colspan="4" class="text-center text-muted py-4">Tidak ada produk POS aktif.</td>
+                                                <td colspan="4" class="text-center text-muted py-4">Belum ada produk POS tersedia di Etalase.</td>
                                             </tr>
                                             @endforelse
                                         </tbody>

@@ -129,9 +129,12 @@ class PosController extends Controller
      */
     public function create(Request $request)
     {
+        $hotelId = active_hotel_id();
         $inventoryItems = Inventory::where('is_active', true)
             ->produkOnly()
             ->excludeRental()
+            ->inEtalase($hotelId)
+            ->with(['inventoryCategory:id,name', 'warehouseStocks.warehouse:id,name,type'])
             ->orderBy('name')
             ->get();
 
@@ -248,13 +251,15 @@ class PosController extends Controller
             ->where('is_active', true)
             ->get();
             
-        $inventoryItems = \App\Models\Inventory::where('hotel_id', active_hotel_id())
+        $hotelId = active_hotel_id();
+        $inventoryItems = \App\Models\Inventory::where('hotel_id', $hotelId)
             ->where('is_active', true)
             ->when(
                 $order->order_type === 'rental',
                 fn($q) => $q->whereNotIn('item_type', [Inventory::TYPE_OPS, Inventory::TYPE_OPS_GUDANG])->rentalOnly(),
-                fn($q) => $q->produkOnly()->excludeRental()
+                fn($q) => $q->produkOnly()->excludeRental()->inEtalase($hotelId)
             )
+            ->with(['inventoryCategory:id,name', 'warehouseStocks.warehouse:id,name,type'])
             ->orderBy('name')
             ->get();
 

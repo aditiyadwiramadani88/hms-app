@@ -240,7 +240,13 @@
                                                             </tr>
                                                         </thead>
                                                         <tbody>
-                                                            @forelse($wh->stocks->sortByDesc('stock') as $stock)
+                                                            @php
+                                                                $modalStocks = ($wh->type === 'display'
+                                                                    ? $wh->stocks->where('stock', '>', 0)
+                                                                    : $wh->stocks
+                                                                )->sortByDesc('stock');
+                                                            @endphp
+                                                            @forelse($modalStocks as $stock)
                                                                 @php
                                                                     $inv = $stock->inventory;
                                                                     if (!$inv) continue;

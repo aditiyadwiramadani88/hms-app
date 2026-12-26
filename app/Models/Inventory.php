@@ -306,4 +306,198 @@ class Inventory extends Model
     {
         return $this->hasMany(InventoryWarehouseStock::class);
     }
+
+    /**
+     * Scope: only items that have available stock (> 0) in an active Etalase (display) warehouse
+     * of the given hotel. Falls back to stock > 0 only when the hotel has no display warehouse.
+     */
+    public function scopeInEtalase(Builder $query, ?int $hotelId = null): Builder
+    {
+        $hotelId = $hotelId ?: (active_hotel_id() ?: 1);
+        $hasDisplayWarehouse = Warehouse::withoutGlobalScopes()
+            ->where('hotel_id', $hotelId)
+            ->where('type', 'display')
+            ->where('is_active', true)
+            ->exists();
+
+        if (!$hasDisplayWarehouse) {
+            return $query->where('stock', '>', 0);
+        }
+
+        return $query->whereHas('warehouseStocks', function (Builder $ws) use ($hotelId) {
+            $ws->where('stock', '>', 0)
+                ->whereHas('warehouse', function (Builder $w) use ($hotelId) {
+                    $w->where('hotel_id', $hotelId)
+                        ->where('type', 'display')
+                        ->where('is_active', true);
+                });
+        });
+    }
+
+    /**
+     * Get the stock currently available in active Etalase (display) warehouses for this item.
+     * Returns 0 if the item is only stored in Gudang (storage).
+     */
+    public function etalaseStock(): int
+    {
+        $hotelId = $this->hotel_id ?: (active_hotel_id() ?: 1);
+        $displayWarehouseIds = Warehouse::withoutGlobalScopes()
+            ->where('hotel_id', $hotelId)
+            ->where('type', 'display')
+            ->where('is_active', true)
+            ->pluck('id')
+            ->all();
+
+        if (empty($displayWarehouseIds)) {
+            return max(0, (int) $this->stock);
+        }
+
+        if ($this->relationLoaded('warehouseStocks')) {
+            return (int) $this->warehouseStocks
+                ->filter(fn ($ws) => in_array((int) $ws->warehouse_id, $displayWarehouseIds, true))
+                ->sum('stock');
+        }
+
+        return (int) InventoryWarehouseStock::where('inventory_id', $this->id)
+            ->whereIn('warehouse_id', $displayWarehouseIds)
+            ->sum('stock');
+    }
+
+    /**
+     * Available stock for POS sale validation:
+     * - If the hotel has an active display (Etalase) warehouse and this item has any warehouse
+     *   stock records, strictly use Etalase stock (Gudang stock cannot be sold directly).
+     * - Only falls back to inventories.stock when the hotel has no display warehouse or the item
+     *   has no warehouse stock rows at all (legacy/untracked).
+     */
+    public function availableForSaleStock(): int
+    {
+        $hotelId = $this->hotel_id ?: (active_hotel_id() ?: 1);
+        $hasDisplayWarehouse = Warehouse::withoutGlobalScopes()
+            ->where('hotel_id', $hotelId)
+            ->where('type', 'display')
+            ->where('is_active', true)
+            ->exists();
+
+        if (!$hasDisplayWarehouse) {
+            return max(0, (int) $this->stock);
+        }
+
+        $hasAnyWhStock = $this->relationLoaded('warehouseStocks')
+            ? $this->warehouseStocks->isNotEmpty()
+            : $this->warehouseStocks()->exists();
+
+        if (!$hasAnyWhStock) {
+            return max(0, (int) $this->stock);
+        }
+
+        return $this->etalaseStock();
+    }
+
+    /**
+     * Deduct POS sale quantity strictly from active Etalase (display) warehouse(s)
+     * without ever touching Gudang (storage) stock.
+     *
+     * @throws \Exception when Etalase stock is insufficient.
+     */
+    public function deductEtalaseStock(int $quantity): self
+    {
+        if ($quantity <= 0) {
+            return $this;
+        }
+
+        $hotelId = $this->hotel_id ?: (active_hotel_id() ?: 1);
+        $displayWarehouseIds = Warehouse::withoutGlobalScopes()
+            ->where('hotel_id', $hotelId)
+            ->where('type', 'display')
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+
+        $hasAnyWhStock = InventoryWarehouseStock::where('inventory_id', $this->id)->exists();
+
+        if (!empty($displayWarehouseIds) && $hasAnyWhStock) {
+            $displayRows = InventoryWarehouseStock::where('inventory_id', $this->id)
+                ->whereIn('warehouse_id', $displayWarehouseIds)
+                ->orderByDesc('stock')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            $availableEtalase = (int) $displayRows->sum('stock');
+            if ($availableEtalase < $quantity) {
+                throw new \Exception(
+                    "Stok {$this->name} di Etalase tidak mencukupi. Tersedia di Etalase: {$availableEtalase}, diminta: {$quantity}."
+                );
+            }
+
+            $remaining = $quantity;
+            foreach ($displayRows as $row) {
+                if ($remaining <= 0) {
+                    break;
+                }
+                if ((int) $row->stock <= 0) {
+                    continue;
+                }
+                $take = min((int) $row->stock, $remaining);
+                $row->decrement('stock', $take);
+                $remaining -= $take;
+            }
+
+            $freshStock = (int) $this->fresh()->stock;
+            if ($freshStock > 0) {
+                $this->decrement('stock', min($freshStock, $quantity));
+            }
+
+            return $this->refresh();
+        }
+
+        // Fallback when hotel has no display warehouse or item has no warehouse stock rows at all
+        if ($this->stock < $quantity) {
+            throw new \Exception("Insufficient stock for {$this->name}. Available: {$this->stock}, Requested: {$quantity}");
+        }
+
+        $this->decrement('stock', $quantity);
+
+        if (empty($displayWarehouseIds) && $hasAnyWhStock) {
+            $this->deductWarehouseStock($quantity);
+        }
+
+        return $this->refresh();
+    }
+
+    /**
+     * Restore POS sale quantity back to the primary Etalase (display) warehouse and total stock.
+     */
+    public function restoreEtalaseStock(int $quantity): self
+    {
+        if ($quantity <= 0) {
+            return $this;
+        }
+
+        $this->increment('stock', $quantity);
+
+        $hotelId = $this->hotel_id ?: (active_hotel_id() ?: 1);
+        $displayWarehouse = Warehouse::withoutGlobalScopes()
+            ->where('hotel_id', $hotelId)
+            ->where('type', 'display')
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->first()
+            ?? Warehouse::withoutGlobalScopes()
+                ->where('hotel_id', $hotelId)
+                ->orderBy('id')
+                ->first();
+
+        if ($displayWarehouse && InventoryWarehouseStock::where('inventory_id', $this->id)->exists()) {
+            $whStock = InventoryWarehouseStock::firstOrCreate(
+                ['inventory_id' => $this->id, 'warehouse_id' => $displayWarehouse->id],
+                ['stock' => 0]
+            );
+            $whStock->increment('stock', $quantity);
+        }
+
+        return $this->refresh();
+    }
 }

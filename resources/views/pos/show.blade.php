@@ -214,16 +214,19 @@
                                     </tr>
                                 </thead>
                                 <tbody id="inventoryList">
-                                    @foreach($inventoryItems as $item)
-                                    <tr class="item-row" data-name="{{ strtolower($item->name) }}" data-category="{{ $item->category?->name ?? 'Uncategorized' }}">
+                                    @forelse($inventoryItems as $item)
+                                    @php
+                                        $displayStock = $order->order_type === 'rental' ? (int) $item->stock : $item->etalaseStock();
+                                    @endphp
+                                    <tr class="item-row" data-name="{{ strtolower($item->name) }}" data-category="{{ $item->inventoryCategory?->name ?? 'Uncategorized' }}">
                                         <td class="ps-3">
                                             <div class="fw-medium">{{ $item->name }}</div>
-                                            <small class="text-muted">{{ $item->unit }} | Stock: {{ $item->stock }}</small>
+                                            <small class="text-muted">{{ $item->unit }} | {{ $order->order_type === 'rental' ? 'Stock' : 'Stok Etalase' }}: {{ $displayStock }}</small>
                                         </td>
-                                        <td><span class="badge bg-light text-dark border">{{ $item->category?->name ?? '-' }}</span></td>
+                                        <td><span class="badge bg-light text-dark border">{{ $item->inventoryCategory?->name ?? '-' }}</span></td>
                                         <td class="text-end fw-semibold text-primary">Rp {{ number_format($item->price_per_unit, 0, ',', '.') }}</td>
                                         <td class="text-center">
-                                            <input type="number" class="form-control form-control-sm qty-input" value="1" min="1" id="qty_{{ $item->id }}">
+                                            <input type="number" class="form-control form-control-sm qty-input" value="1" min="1" max="{{ max(1, $displayStock) }}" id="qty_{{ $item->id }}">
                                         </td>
                                         <td class="text-center">
                                             <form action="{{ route('pos.add-item', $order->id) }}" method="POST" data-ajax="true">
@@ -236,7 +239,11 @@
                                             </form>
                                         </td>
                                     </tr>
-                                    @endforeach
+                                    @empty
+                                    <tr>
+                                        <td colspan="5" class="text-center text-muted py-4">Belum ada barang tersedia di Etalase.</td>
+                                    </tr>
+                                    @endforelse
                                 </tbody>
                             </table>
                         </div>

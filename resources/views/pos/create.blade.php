@@ -65,29 +65,33 @@
                                 </thead>
                                 <tbody id="inventoryList">
                                     @forelse($inventoryItems as $item)
-                                    <tr class="item-row" data-name="{{ strtolower($item->name) }}" data-category="{{ $item->category?->name ?? 'Uncategorized' }}">
+                                    @php
+                                        $etalaseStock = $item->etalaseStock();
+                                    @endphp
+                                    <tr class="item-row" data-name="{{ strtolower($item->name) }}" data-category="{{ $item->inventoryCategory?->name ?? 'Uncategorized' }}">
                                         <td class="ps-3">
                                             <div class="fw-medium">{{ $item->name }}</div>
-                                            <small class="text-muted">Stock: {{ $item->stock }} {{ $item->unit }}</small>
+                                            <small class="text-muted">Stok Etalase: {{ $etalaseStock }} {{ $item->unit }}</small>
                                         </td>
-                                        <td><span class="badge bg-light text-dark border">{{ $item->category?->name ?? '-' }}</span></td>
+                                        <td><span class="badge bg-light text-dark border">{{ $item->inventoryCategory?->name ?? '-' }}</span></td>
                                         <td class="text-end fw-semibold text-primary">Rp {{ number_format($item->price_per_unit, 0, ',', '.') }}</td>
                                         <td class="text-center">
-                                            <input type="number" class="form-control form-control-sm qty-input text-center" value="1" min="1" id="qty_{{ $item->id }}">
+                                            <input type="number" class="form-control form-control-sm qty-input text-center" value="1" min="1" max="{{ max(1, $etalaseStock) }}" id="qty_{{ $item->id }}">
                                         </td>
                                         <td class="text-center">
                                             <button type="button" class="btn btn-sm btn-success add-item-btn"
                                                 data-id="{{ $item->id }}"
                                                 data-name="{{ $item->name }}"
                                                 data-price="{{ $item->price_per_unit }}"
-                                                data-unit="{{ $item->unit }}">
+                                                data-unit="{{ $item->unit }}"
+                                                data-stock="{{ $etalaseStock }}">
                                                 <i class="ri-add-fill"></i>
                                             </button>
                                         </td>
                                     </tr>
                                     @empty
                                     <tr>
-                                        <td colspan="5" class="text-center text-muted py-4">No inventory items available.</td>
+                                        <td colspan="5" class="text-center text-muted py-4">Belum ada barang tersedia di Etalase.</td>
                                     </tr>
                                     @endforelse
                                 </tbody>
@@ -353,8 +357,21 @@
                     const id = this.dataset.id;
                     const name = this.dataset.name;
                     const price = parseFloat(this.dataset.price);
+                    const maxStock = parseInt(this.dataset.stock || '0', 10);
                     const qtyInput = document.getElementById('qty_' + id);
                     const qty = parseInt(qtyInput.value) || 1;
+                    const currentQty = cart[id] ? cart[id].qty : 0;
+
+                    if (maxStock > 0 && (currentQty + qty) > maxStock) {
+                        Toastify({
+                            text: `Stok "${name}" di Etalase hanya ${maxStock}.`,
+                            duration: 2500,
+                            gravity: 'top',
+                            position: 'right',
+                            style: { background: 'linear-gradient(to right, #f06548, #f7b84b)' }
+                        }).showToast();
+                        return;
+                    }
 
                     if (cart[id]) {
                         cart[id].qty += qty;

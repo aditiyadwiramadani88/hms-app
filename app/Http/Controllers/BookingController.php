@@ -883,6 +883,8 @@ class BookingController extends Controller
             ->where("price_per_unit", ">", 0)
             ->produkOnly()
             ->excludeRental()
+            ->inEtalase(active_hotel_id())
+            ->with(["warehouseStocks.warehouse:id,name,type"])
             ->orderBy("name")
             ->get();
 
@@ -1219,8 +1221,11 @@ class BookingController extends Controller
 
                 $isRentalItem = $item->isRentalItem();
 
-                if (!$isRentalItem && $item->stock < $validated["quantity"]) {
-                    throw new \Exception("Stok {$item->name} tidak cukup. Sisa stok: {$item->stock}.");
+                if (!$isRentalItem) {
+                    $availableEtalase = $item->availableForSaleStock();
+                    if ($availableEtalase < $validated["quantity"]) {
+                        throw new \Exception("Stok {$item->name} di Etalase tidak cukup. Sisa stok Etalase: {$availableEtalase}.");
+                    }
                 }
 
                 $orderType = $isRentalItem ? "rental" : "pos";
@@ -1308,7 +1313,7 @@ class BookingController extends Controller
                 }
 
                 if (!$isRentalItem) {
-                    $item->decrement("stock", $validated["quantity"]);
+                    $item->deductEtalaseStock((int) $validated["quantity"]);
                 }
 
                 if ($booking->payment_status === "paid") {
@@ -3099,8 +3104,9 @@ class BookingController extends Controller
                 if ($inventory->isRentalItem()) {
                     throw new \Exception("Produk {$inventory->name} adalah item sewa/rental. Gunakan menu Add Rental Item atau Rental POS.");
                 }
-                if ($inventory->stock < $row["quantity"]) {
-                    throw new \Exception("Stok {$inventory->name} tidak cukup. Sisa stok: {$inventory->stock}.");
+                $availableEtalase = $inventory->availableForSaleStock();
+                if ($availableEtalase < $row["quantity"]) {
+                    throw new \Exception("Stok {$inventory->name} di Etalase tidak cukup. Sisa stok Etalase: {$availableEtalase}.");
                 }
                 $itemsPayload[] = [
                     "inventory_id" => $inventory->id,
