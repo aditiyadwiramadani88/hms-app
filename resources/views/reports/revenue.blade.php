@@ -96,6 +96,9 @@
                                         <div class="flex-grow-1">
                                             <p class="text-muted text-uppercase fw-semibold fs-11 mb-2">{{ __('translation.total_amount') }} Expenses</p>
                                             <h4 class="mb-0">Rp {{ number_format($report['expenses'] ?? 0, 0, ',', '.') }}</h4>
+                                            <small class="text-muted fs-11">
+                                                PO: Rp {{ number_format($report['purchase_expenses'] ?? 0, 0, ',', '.') }} &bull; Ops: Rp {{ number_format($report['operational_expenses'] ?? 0, 0, ',', '.') }}
+                                            </small>
                                         </div>
                                         <div class="flex-shrink-0">
                                             <i class="ri-shopping-bag-3-line fs-24 text-danger"></i>
@@ -203,6 +206,50 @@
                                     </table>
                                     <div class="p-2 bg-light-subtle">
                                         <small class="text-muted italic">{{ __('translation.realized_revenue_info') }}</small>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {{-- Purchase Orders (Pembelian) --}}
+                            <div class="card border mt-4">
+                                <div class="card-header bg-danger-subtle d-flex align-items-center justify-content-between">
+                                    <h6 class="card-title mb-0 text-danger"><i class="ri-shopping-bag-3-line me-1"></i>Purchase Orders (Pembelian)</h6>
+                                    <span class="badge bg-danger">{{ ($report['purchases'] ?? collect())->count() }} PO</span>
+                                </div>
+                                <div class="card-body p-0">
+                                    <div class="table-responsive">
+                                        <table class="table table-borderless table-nowrap align-middle mb-0">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th>No. PO</th>
+                                                    <th>Tanggal</th>
+                                                    <th>Kategori</th>
+                                                    <th>Supplier</th>
+                                                    <th class="text-end">Total</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @forelse($report['purchases'] ?? [] as $po)
+                                                <tr>
+                                                    <td><a href="{{ route('purchases.show', $po->id) }}" class="fw-medium">{{ $po->purchase_number }}</a></td>
+                                                    <td>{{ $po->purchase_date ? \Carbon\Carbon::parse($po->purchase_date)->format('d M Y') : '-' }}</td>
+                                                    <td><span class="badge bg-light text-dark border">{{ $po->categoryLabel() }}</span></td>
+                                                    <td>{{ $po->supplier->name ?? '-' }}</td>
+                                                    <td class="text-end fw-medium text-danger">Rp {{ number_format((float) $po->total_amount, 0, ',', '.') }}</td>
+                                                </tr>
+                                                @empty
+                                                <tr>
+                                                    <td colspan="5" class="text-center py-3 text-muted">Tidak ada Purchase Order (Received) pada periode ini.</td>
+                                                </tr>
+                                                @endforelse
+                                            </tbody>
+                                            <tfoot class="table-light border-top">
+                                                <tr>
+                                                    <th colspan="4" class="fw-bold">Total Purchase Orders</th>
+                                                    <th class="text-end fw-bold text-danger">Rp {{ number_format($report['purchase_expenses'] ?? 0, 0, ',', '.') }}</th>
+                                                </tr>
+                                            </tfoot>
+                                        </table>
                                     </div>
                                 </div>
                             </div>

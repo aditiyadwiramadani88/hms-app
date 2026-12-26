@@ -22,7 +22,7 @@
             <div class="card-body">
                 <p class="text-uppercase fw-medium text-muted mb-0">{{ __('translation.total_amount') }} Expenses</p>
                 <h4 class="fs-22 fw-semibold ff-secondary mb-0 mt-2 text-danger">Rp {{ number_format($report['expenses'] ?? 0, 0, ',', '.') }}</h4>
-                <p class="text-muted mb-0 mt-2 fs-12">Operational costs & withdrawals</p>
+                <p class="text-muted mb-0 mt-2 fs-12">Purchase Orders (Rp {{ number_format($report['purchase_expenses'] ?? 0, 0, ',', '.') }}) &amp; operational costs (Rp {{ number_format($report['operational_expenses'] ?? 0, 0, ',', '.') }})</p>
             </div>
         </div>
     </div>

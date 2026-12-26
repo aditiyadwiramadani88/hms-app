@@ -211,9 +211,21 @@ class ReportService
         }
         $posRevenue = $posRevenueQuery->get()->pluck(null, 'payment_method');
 
-        // Operational expenses (Record Expense / shift report kas keluar): Transaction
-        // type=expense. Purchase orders & warehouse transfers are stock movements without
-        // bank/cash account movement and are intentionally excluded to avoid double-counting.
+        // Purchase Orders (status = received) in the selected period
+        $purchaseExpenseQuery = \App\Models\Purchase::with(['supplier:id,name', 'warehouse:id,name'])
+            ->whereBetween('purchase_date', [$startDate->toDateString(), $endDate->toDateString()])
+            ->where('status', 'received');
+        if ($hotelId) {
+            $purchaseExpenseQuery->where('hotel_id', $hotelId);
+        }
+        $receivedPurchases = (clone $purchaseExpenseQuery)
+            ->orderByDesc('purchase_date')
+            ->orderByDesc('id')
+            ->get();
+        $purchaseExpenses = (float) $receivedPurchases->sum('total_amount');
+
+        // Operational expenses (Record Expense / shift report kas keluar): Transaction type=expense.
+        // Purchases do NOT create an expense transaction, so summing both does not double-count.
         $expenseTransactionQuery = Transaction::whereBetween('created_at', [$startDate, $endDate])
             ->where('type', 'expense')
             ->where('status', 'success')
@@ -221,9 +233,9 @@ class ReportService
         if ($hotelId) {
             $expenseTransactionQuery->where('hotel_id', $hotelId);
         }
-        $operationalExpenses = $expenseTransactionQuery->sum('amount');
+        $operationalExpenses = (float) $expenseTransactionQuery->sum('amount');
 
-        $totalExpenses = $operationalExpenses;
+        $totalExpenses = $purchaseExpenses + $operationalExpenses;
 
         // Direct transaction payments (Exclude markups and deposits)
         $paymentRevenueQuery = Transaction::whereBetween('created_at', [$startDate, $endDate])
@@ -367,6 +379,9 @@ class ReportService
             ],
             'markup_revenue' => round($totalMarkupRevenue, 2),
             'expenses' => round($totalExpenses, 2),
+            'purchase_expenses' => round($purchaseExpenses, 2),
+            'operational_expenses' => round($operationalExpenses, 2),
+            'purchases' => $receivedPurchases,
             'payments' => [
                 'total' => round($paymentRevenue->sum('total_amount'), 2),
                 'by_method' => $paymentRevenue,

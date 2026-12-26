@@ -35,7 +35,9 @@ class RevenueReportExport implements FromCollection, WithHeadings, WithMapping, 
         $rows[] = ['Total Room Revenue', $this->data['room_revenue']['total']];
         $rows[] = ['Total POS Revenue', $this->data['pos_revenue']['total']];
         $rows[] = ['Total Custom Mark Up Revenue', $this->data['markup_revenue']];
-        $rows[] = ['Total Expenses (Purchases)', $this->data['expenses']];
+        $rows[] = ['Purchase Orders (Received)', $this->data['purchase_expenses'] ?? 0];
+        $rows[] = ['Operational Expenses', $this->data['operational_expenses'] ?? 0];
+        $rows[] = ['Total Expenses (PO + Operational)', $this->data['expenses']];
         $rows[] = ['Total Refunds', $this->data['refunds']];
         $rows[] = ['GROSS REVENUE', $this->data['gross_revenue']];
         $rows[] = ['NET PROFIT', $this->data['net_profit']];

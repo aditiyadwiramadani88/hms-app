@@ -101,6 +101,46 @@
     </table>
     <p style="font-size: 9px; color: #777; margin-top: -10px; font-style: italic;">* Menampilkan total uang tunai/transfer yang benar-benar diterima (tidak termasuk angka Mark-up).</p>
 
+    <h3 style="margin-top: 25px;">Pengeluaran (Purchase Orders &amp; Operasional)</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>No. PO / Keterangan</th>
+                <th>Tanggal</th>
+                <th>Kategori</th>
+                <th>Supplier</th>
+                <th class="text-right">Total</th>
+            </tr>
+        </thead>
+        <tbody>
+            @forelse($data['purchases'] ?? [] as $po)
+            <tr>
+                <td>{{ $po->purchase_number }}</td>
+                <td>{{ $po->purchase_date ? \Carbon\Carbon::parse($po->purchase_date)->format('d M Y') : '-' }}</td>
+                <td>{{ $po->categoryLabel() }}</td>
+                <td>{{ $po->supplier->name ?? '-' }}</td>
+                <td class="text-right">Rp {{ number_format((float) $po->total_amount, 0, ',', '.') }}</td>
+            </tr>
+            @empty
+            <tr>
+                <td colspan="5" style="text-align: center; color: #777;">Tidak ada Purchase Order pada periode ini.</td>
+            </tr>
+            @endforelse
+            <tr style="background: #f8f9fa;">
+                <td colspan="4"><strong>Total Purchase Orders</strong></td>
+                <td class="text-right"><strong>Rp {{ number_format($data['purchase_expenses'] ?? 0, 0, ',', '.') }}</strong></td>
+            </tr>
+            <tr style="background: #f8f9fa;">
+                <td colspan="4"><strong>Biaya Operasional (Expense)</strong></td>
+                <td class="text-right"><strong>Rp {{ number_format($data['operational_expenses'] ?? 0, 0, ',', '.') }}</strong></td>
+            </tr>
+            <tr style="background: #fff0f0;">
+                <td colspan="4"><strong>TOTAL EXPENSES</strong></td>
+                <td class="text-right" style="color: #c00;"><strong>Rp {{ number_format($data['expenses'] ?? 0, 0, ',', '.') }}</strong></td>
+            </tr>
+        </tbody>
+    </table>
+
     <div class="footer">
         Generated at: {{ \Carbon\Carbon::parse($generated_at)->format('d M Y, H:i') }}
     </div>
