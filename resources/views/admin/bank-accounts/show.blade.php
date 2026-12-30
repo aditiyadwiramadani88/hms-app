@@ -368,7 +368,7 @@
                     <h5 class="modal-title text-danger">Record Expense / Withdraw</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
-                <form action="{{ route('bank-accounts.withdraw', $bankAccount->id) }}" method="POST" data-ajax="true">
+                <form action="{{ route('bank-accounts.withdraw', $bankAccount->id) }}" method="POST" data-ajax="true" data-ajax-close-modal="true" data-ajax-success="handleWithdrawSuccess">
                     @csrf
                     <div class="modal-body">
                         <div class="mb-3">
@@ -452,11 +452,39 @@
 
 @section('css')
     <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+    <link href="{{ URL::asset('build/libs/sweetalert2/sweetalert2.min.css') }}" rel="stylesheet" type="text/css" />
 @endsection
 
 @section('script')
     <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+    <script src="{{ URL::asset('build/libs/sweetalert2/sweetalert2.min.js') }}"></script>
     <script>
+        window.handleWithdrawSuccess = function(result, form) {
+            var modalEl = document.getElementById('withdrawModal');
+            if (modalEl) {
+                var modal = bootstrap.Modal.getInstance(modalEl);
+                if (modal) modal.hide();
+            }
+
+            var redirectUrl = (result.data && result.data.redirect_url) ? result.data.redirect_url : "{{ route('bank-accounts.show', $bankAccount) }}";
+            var message = result.message || 'Expense recorded successfully.';
+
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: 'Berhasil',
+                    text: message,
+                    icon: 'success',
+                    confirmButtonText: 'OK',
+                    confirmButtonColor: '#0ab39c'
+                }).then(function() {
+                    window.location.href = redirectUrl;
+                });
+            } else {
+                alert(message);
+                window.location.href = redirectUrl;
+            }
+        };
+
         document.addEventListener('DOMContentLoaded', function() {
             if (window.location.hash === '#withdraw') {
                 var withdrawModalEl = document.getElementById('withdrawModal');
