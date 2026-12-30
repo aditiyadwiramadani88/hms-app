@@ -32,7 +32,7 @@
                         </tr>
                         <tr>
                             <td class="text-muted">Category</td>
-                            <td>{{ $inventory->category }}</td>
+                            <td>{{ $inventory->inventoryCategory?->name ?? '-' }}</td>
                         </tr>
                         <tr>
                             <td class="text-muted">Current Stock</td>

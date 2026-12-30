@@ -258,7 +258,7 @@
                                                                     </td>
                                                                     <td>
                                                                         <span class="badge bg-secondary-subtle text-secondary border item-category">
-                                                                            {{ $inv->category ?? 'General' }}
+                                                                            {{ $inv->inventoryCategory?->name ?? '-' }}
                                                                         </span>
                                                                     </td>
                                                                     <td class="text-end text-muted">

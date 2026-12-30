@@ -49,7 +49,7 @@
                                         <div class="d-flex">
                                             <div class="flex-grow-1">
                                                 <h5 class="fs-14 text-body">{{ $item->item_name }}</h5>
-                                                <p class="text-muted mb-0">Category: <span class="fw-medium">{{ $item->inventory?->category?->name ?? 'N/A' }}</span></p>
+                                                <p class="text-muted mb-0">Category: <span class="fw-medium">{{ $item->inventory?->inventoryCategory?->name ?? 'N/A' }}</span></p>
                                             </div>
                                         </div>
                                     </td>

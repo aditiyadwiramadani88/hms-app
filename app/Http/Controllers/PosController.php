@@ -245,7 +245,7 @@ class PosController extends Controller
      */
     public function show(PosOrder $order)
     {
-        $order->load(['guest', 'booking.room.roomType', 'user', 'items.inventory']);
+        $order->load(['guest', 'booking.room.roomType', 'user', 'items.inventory.inventoryCategory']);
 
         $bankAccounts = \App\Models\BankAccount::where('hotel_id', active_hotel_id())
             ->where('is_active', true)

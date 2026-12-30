@@ -53,7 +53,7 @@ class WarehouseController extends Controller
         $warehouses = Warehouse::where('hotel_id', $hotelId)
             ->with([
                 'stocks' => function ($q) {
-                    $q->with('inventory')->whereHas('inventory');
+                    $q->with('inventory.inventoryCategory')->whereHas('inventory');
                 }
             ])
             ->get();
@@ -69,7 +69,7 @@ class WarehouseController extends Controller
 
         $warehouse->load([
             'stocks' => function ($q) {
-                $q->with('inventory')->whereHas('inventory');
+                $q->with('inventory.inventoryCategory')->whereHas('inventory');
             }
         ]);
 

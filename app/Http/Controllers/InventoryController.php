@@ -135,7 +135,7 @@ class InventoryController extends Controller
             $inventory->syncOpsWarehouseStock();
         }
 
-        $inventory->load(['warehouseStocks.warehouse']);
+        $inventory->load(['inventoryCategory', 'warehouseStocks.warehouse']);
         $hotelId = active_hotel_id() ?: ($inventory->hotel_id ?? 1);
         $warehouses = \App\Models\Warehouse::where('hotel_id', $hotelId)
             ->orderByRaw($inventory->isOpsItem()
